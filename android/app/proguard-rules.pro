@@ -12,3 +12,8 @@
 -keep class com.facebook.react.turbomodule.** { *; }
 
 # Add any project specific keep options here:
+
+# WorkManager / Room database keep rules (prevents NoSuchMethodException on WorkDatabase_Impl)
+-keep class androidx.work.impl.WorkDatabase_Impl { *; }
+-keep class androidx.room.** { *; }
+-keep class androidx.work.** { *; }
