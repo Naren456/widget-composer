@@ -15,7 +15,7 @@ export function LogoTile() {
       style={[
         styles.tile,
         {
-          animationName: pulse,
+          animationName: "none",
           animationDuration: "2.4s",
           animationIterationCount: "infinite",
           animationDirection: "alternate",
@@ -39,10 +39,10 @@ const styles = StyleSheet.create({
     borderRadius: 24,
     alignItems: "center",
     justifyContent: "center",
-    backgroundImage: "linear-gradient(160deg, #142116, #040705)",
-    borderWidth: 1,
+    // backgroundImage: "linear-gradient(160deg, #142116, #040705)",
+    // borderWidth: 1,
     borderColor: "rgba(150, 255, 120, 0.28)",
-    boxShadow: `0 0 26px ${colors.glow}`,
+    // boxShadow: `0 0 26px ${colors.glow}`,
   },
   logo: {
     width: 56,

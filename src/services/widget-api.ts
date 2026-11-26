@@ -14,8 +14,7 @@ export type { WidgetAction, WidgetNode, WidgetPalette, WidgetSpec } from "./widg
  * development it falls back to the machine running the Expo dev server, port 3000, so a
  * phone on the same network (or over `adb reverse`) reaches the backend.
  *
- * Auth: each install gets an anonymous account (POST /v1/auth/device). The refresh
- * token is persisted; access tokens live in memory and are renewed on a 401.
+ * Auth: the deployed backend has no auth layer, so calls are made without a real token.
  */
 
 const TIMEOUT_MS = 20_000;
@@ -85,33 +84,9 @@ function asFailure(status: number, body: unknown): ApiFailure {
   return failure(error?.code ?? `HTTP_${status}`, error?.message ?? `The API returned ${status}.`, details);
 }
 
-/** Ensures there is an access token: refresh the stored session, or create a new account. */
+/** The deployed backend has no auth layer, so skip authentication and use a dummy token. */
 async function authenticate(): Promise<ApiFailure | null> {
-  const backgroundSession = homeScreenWidgets?.backgroundRefreshSession();
-  const stored = backgroundSession ?? loadSession();
-  if (backgroundSession) saveSession(backgroundSession);
-  if (stored) {
-    const r = await send("/v1/auth/refresh", { method: "POST", body: { refreshToken: stored.refreshToken } });
-    if ("error" in r) return r.error ?? null;
-    if (r.response.ok) {
-      const s = r.body as SessionResponse;
-      accessToken = s.accessToken;
-      saveSession({ userId: s.userId, refreshToken: s.refreshToken });
-      saveRefreshCredentials(apiBaseUrl(), s);
-      return null;
-    }
-    if (r.response.status !== 401) return asFailure(r.response.status, r.body);
-    // The session is gone (expired or revoked): fall through to a fresh account.
-    clearSession();
-    homeScreenWidgets?.clearBackgroundRefreshCredentials();
-  }
-  const r = await send("/v1/auth/device", { method: "POST" });
-  if ("error" in r) return r.error ?? null;
-  if (!r.response.ok) return asFailure(r.response.status, r.body);
-  const s = r.body as SessionResponse;
-  accessToken = s.accessToken;
-  saveSession({ userId: s.userId, refreshToken: s.refreshToken });
-  saveRefreshCredentials(apiBaseUrl(), s);
+  accessToken = "dev";
   return null;
 }
 
@@ -212,7 +187,7 @@ export function deleteImageAsset(assetId: string): Promise<ApiResult<void>> {
 }
 
 export function generateWidget(prompt: string, widgetId?: string, image?: WidgetReferenceImage): Promise<ApiResult<{ spec: WidgetSpec; generationRunId: string }>> {
-  return call("/v1/widgets/generate", {
+  return call("/api/compose", {
     method: "POST",
     body: { prompt, ...(widgetId ? { widgetId } : {}), ...(image ? { image } : {}) },
     timeoutMs: GENERATE_TIMEOUT_MS,
@@ -280,7 +255,7 @@ export function disconnectConnector(connectorId: string): Promise<ApiResult<void
 
 /** Saves a generated spec as a new widget (version 1). */
 export function saveWidget(spec: WidgetSpec, generationRunId?: string): Promise<ApiResult<SavedWidget>> {
-  return call("/v1/widgets", { method: "POST", body: { spec, generationRunId } });
+  return call("/api/widgets", { method: "POST", body: { spec, generationRunId } });
 }
 
 /** Saves a generated follow-up as a new version of the active widget. */
@@ -289,11 +264,11 @@ export function saveWidgetVersion(widgetId: string, spec: WidgetSpec, generation
 }
 
 export function getWidget(widgetId: string): Promise<ApiResult<SavedWidget>> {
-  return call(`/v1/widgets/${widgetId}`, { method: "GET" });
+  return call(`/api/widgets/${widgetId}`, { method: "GET" });
 }
 
 export function listWidgets(): Promise<ApiResult<{ widgets: SavedWidget[] }>> {
-  return call("/v1/widgets", { method: "GET" });
+  return call("/api/widgets", { method: "GET" });
 }
 
 export function publishWidgetVersion(widgetId: string, versionId: string): Promise<ApiResult<SavedWidget>> {

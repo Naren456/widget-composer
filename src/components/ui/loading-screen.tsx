@@ -47,7 +47,7 @@ export function LoadingScreen({
       <View style={styles.header}>
         <LogoTile />
         <Text style={styles.wordmark} accessibilityRole="header">
-          Widget <Text style={styles.wordmarkAccent}>Composer</Text>
+          Widgity <Text style={styles.wordmarkAccent}>Composer</Text>
         </Text>
         <Text style={styles.tagline}>Your ideas, on your home screen.</Text>
       </View>
