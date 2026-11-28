@@ -1,5 +1,4 @@
 import { Image } from "expo-image";
-import { Platform } from "react-native";
 
 /** Critical images rendered by LoadingScreen on boot. */
 const loadingScreenImages = [
@@ -36,6 +35,5 @@ export async function preloadOnboardingAssets(): Promise<void> {
  * expo-image memory cache; images still on screen reload from the bundle on demand.
  */
 export function releaseOnboardingAssets(): void {
-  if (Platform.OS === "web") return;
   Image.clearMemoryCache().catch(() => {});
 }

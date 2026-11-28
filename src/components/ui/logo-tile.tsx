@@ -1,13 +1,6 @@
 import { Image } from "expo-image";
 import { StyleSheet } from "react-native";
-import Animated, { type CSSAnimationKeyframes } from "react-native-reanimated";
-
-import { colors } from "@/theme/tokens";
-
-const pulse: CSSAnimationKeyframes = {
-  from: { boxShadow: `0 0 26px ${colors.glow}` },
-  to: { boxShadow: "0 0 46px rgba(110, 230, 60, 0.7)" },
-};
+import Animated from "react-native-reanimated";
 
 export function LogoTile() {
   return (

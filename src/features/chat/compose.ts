@@ -1,6 +1,6 @@
 import { normalizeUrl } from "@/utils/url";
 import type { PlaceOutcome } from "@/features/home-screen/home-screen-widgets";
-import type { DesignReview, WidgetDataMap, WidgetSpec } from "@/services/widget-api";
+import type { DesignReview, WidgetDataMap, WidgetSpec } from "@/client/api";
 
 export type ChatMessage =
   | { id: string; role: "user"; text: string; url: string | null; imageUri?: string | null }
@@ -13,6 +13,7 @@ export type ChatMessage =
       text: string;
       spec?: WidgetSpec;
       widgetId?: string;
+      transparentBackground?: boolean;
       data?: WidgetDataMap | null;
       dataError?: string;
       sample?: boolean;

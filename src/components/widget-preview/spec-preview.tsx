@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 import { Image } from "expo-image";
-import { Platform, StyleSheet, Text, useColorScheme, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, useColorScheme, View } from "react-native";
 
-import { type WidgetDataMap, type WidgetNode, type WidgetPalette, type WidgetSpec } from "@/services/widget-api";
+import { type WidgetDataMap, type WidgetNode, type WidgetPalette, type WidgetSpec } from "@/client/api";
 
 type Props = {
   spec: WidgetSpec;
   data: WidgetDataMap | null;
   sample?: boolean;
+  transparentBackground?: boolean;
 };
 
 type Palette = WidgetPalette;
@@ -97,14 +98,14 @@ function ClockPreview({ node, palette, family }: { node: Extract<WidgetNode, { t
   );
 }
 
-function NodePreview({ node, data, palette, family }: { node: WidgetNode; data: WidgetDataMap | null; palette: Palette; family?: WidgetFont }) {
+function NodePreview({ node, data, palette, family, root = false, transparentBackground = false }: { node: WidgetNode; data: WidgetDataMap | null; palette: Palette; family?: WidgetFont; root?: boolean; transparentBackground?: boolean }) {
   switch (node.type) {
     case "column":
     case "row":
       return (
         <View style={[
           { flexDirection: node.type, alignItems: node.type === "row" ? "center" : undefined, gap: node.gap ?? 6 },
-          node.surface && { backgroundColor: palette.surface, borderRadius: node.radiusDp ?? 16, padding: node.paddingDp ?? 12 },
+          node.surface && !(root && transparentBackground) && { backgroundColor: palette.surface, borderRadius: node.radiusDp ?? 16, padding: node.paddingDp ?? 12 },
         ]}>
           {node.children.map((child, index) => (
             <NodePreview key={`${child.type}-${index}`} node={child} data={data} palette={palette} family={family} />
@@ -233,21 +234,25 @@ function NodePreview({ node, data, palette, family }: { node: WidgetNode; data: 
     case "toggle": {
       const on = node.isOn ? palette.accent : palette.muted;
       return (
-        <View style={styles.toggle}>
-          <Text style={[styles.toggleLabel, fontStyle(family), { color: on }]}>{template(node.label, data)}</Text>
+        <View style={styles.toolRow}>
+          <Text style={[styles.toggleLabel, fontStyle(family), { color: palette.text }]}>{template(node.label, data)}</Text>
+          <View style={[styles.switchTrack, { backgroundColor: on, justifyContent: node.isOn ? "flex-end" : "flex-start" }]}>
+            <View style={styles.switchThumb} />
+          </View>
         </View>
       );
     }
     case "slider": {
       const value = Number(resolve(node.valueBinding, data) ?? node.minValue);
-      const ratio = Math.max(0, Math.min(1, (value - node.minValue) / (node.maxValue - node.minValue)));
+      const ratio = Math.max(0, Math.min(1, (value - node.minValue) / Math.max(1, node.maxValue - node.minValue)));
       return (
         <View style={styles.sliderContainer}>
-          <Text style={[styles.sliderValue, fontStyle(family), { color: palette.text }]} numberOfLines={1}>
-            {node.label}: {String(Math.round(value))}
-          </Text>
-          <View style={[{ height: 12, backgroundColor: palette.surface, borderRadius: 6, overflow: "hidden" }]}>
-            <View style={{ width: `${ratio * 100}%`, height: "100%", backgroundColor: palette.accent }} />
+          <View style={styles.sliderLabelRow}>
+            <Text style={[styles.sliderValue, fontStyle(family), { color: palette.text }]} numberOfLines={1}>{node.label}</Text>
+            <Text style={[styles.sliderValue, fontStyle(family), { color: palette.muted }]}>{String(Math.round(value))}</Text>
+          </View>
+          <View style={[styles.sliderTrack, { backgroundColor: palette.border }]}>
+            <View style={{ width: `${ratio * 100}%`, height: "100%", backgroundColor: palette.accent, borderRadius: 99 }} />
           </View>
         </View>
       );
@@ -255,9 +260,33 @@ function NodePreview({ node, data, palette, family }: { node: WidgetNode; data: 
     case "chip": {
       const isSelected = node.isSelected ? palette.accent : palette.muted;
       return (
-        <View style={styles.chip}>
-
-          <Text style={[styles.chipLabel, fontStyle(family), { color: isSelected }]}>{template(node.label, data)}</Text>
+        <View style={[styles.chip, { backgroundColor: node.isSelected ? palette.accent : palette.surface }]}>
+          <Text style={[styles.chipLabel, fontStyle(family), { color: node.isSelected ? onAccent(palette.accent) : isSelected }]}>{template(node.label, data)}</Text>
+        </View>
+      );
+    }
+    case "shape": {
+      const color = palette[node.colorToken ?? "accent"];
+      const diameter = Math.min(node.widthDp, node.heightDp);
+      const width = node.shape === "circle" ? diameter : node.widthDp;
+      const height = node.shape === "circle" ? diameter : node.shape === "line" ? Math.max(node.heightDp, 2) : node.heightDp;
+      const borderRadius = node.shape === "circle" || node.shape === "pill"
+        ? Math.min(width, height) / 2
+        : node.shape === "rounded_rectangle" ? Math.min(12, Math.min(width, height) / 4) : 0;
+      return <View style={{ width, height, borderRadius, backgroundColor: color }} accessibilityLabel={`${node.shape} shape`} />;
+    }
+    case "badge": {
+      const toneColors: Record<typeof node.tone, { background: string; text: string }> = {
+        neutral: { background: palette.surface, text: palette.text },
+        info: { background: "#1565C0", text: "#FFFFFF" },
+        success: { background: "#1B5E20", text: "#FFFFFF" },
+        warning: { background: "#F9A825", text: "#211F1A" },
+        danger: { background: "#B3261E", text: "#FFFFFF" },
+      };
+      const tone = toneColors[node.tone];
+      return (
+        <View style={[styles.badge, { backgroundColor: tone.background }]}>
+          <Text style={[styles.badgeText, fontStyle(family), { color: tone.text }]} numberOfLines={1}>{template(node.label, data)}</Text>
         </View>
       );
     }
@@ -265,16 +294,24 @@ function NodePreview({ node, data, palette, family }: { node: WidgetNode; data: 
 }
 
 /** In-app preview of the same versioned WidgetSpec consumed by the Android Glance renderer. */
-export function SpecPreview({ spec, data, sample = false }: Props) {
+export function SpecPreview({ spec, data, sample = false, transparentBackground = false }: Props) {
   const palette = paletteFor(spec.presentation.theme, useColorScheme(), spec.presentation.palette, spec.presentation.themeVariant);
   const family = spec.presentation.fontFamily ?? "sans";
   const hasGithubSource = spec.dataSources.some((source) => source.connector === "github");
+  const newsSourceId = spec.dataSources.find((source) => source.connector === "news")?.id;
+  const newsData = newsSourceId ? data?.[newsSourceId] : undefined;
+  const newsItems = newsData?.items.slice(0, 5) ?? [];
+  const [newsPage, setNewsPage] = useState(0);
+  const activeNewsPage = newsItems.length > 0 ? ((newsPage % newsItems.length) + newsItems.length) % newsItems.length : 0;
+  const slideData = newsSourceId && newsData && newsItems.length > 0
+    ? { ...data, [newsSourceId]: { ...newsData, count: 1, items: [newsItems[activeNewsPage]] } }
+    : data;
   const background = spec.presentation.backgroundImageAssetId
     ? data?.[`asset_${spec.presentation.backgroundImageAssetId}`]?.items[0]
     : undefined;
   return (
-    <View style={[styles.card, { backgroundColor: palette.background, borderColor: palette.border }]}>
-      {background?.imageData && (
+    <View style={[styles.card, transparentBackground ? styles.transparentCard : { backgroundColor: palette.background, borderColor: palette.border }]}>
+      {!transparentBackground && background?.imageData && (
         <Image
           source={{ uri: `data:${background.imageMimeType ?? "image/jpeg"};base64,${background.imageData}` }}
           style={StyleSheet.absoluteFill}
@@ -286,7 +323,34 @@ export function SpecPreview({ spec, data, sample = false }: Props) {
         <View style={[styles.accentMark, { backgroundColor: palette.accent }]} />
         <Text style={[styles.name, fontStyle(family), { color: palette.text }]} numberOfLines={1}>{spec.name}</Text>
       </View>
-      <NodePreview node={spec.root} data={data} palette={palette} family={family} />
+      <NodePreview node={spec.root} data={slideData} palette={palette} family={family} root transparentBackground={transparentBackground} />
+      {newsItems.length > 1 && (
+        <View style={[styles.newsPager, { borderTopColor: palette.border }]}>
+          <Text style={[styles.caption, fontStyle(family), { color: palette.muted }]} numberOfLines={1}>
+            {newsItems[activeNewsPage]?.sourceName ?? "Latest news"} · {activeNewsPage + 1} of {newsItems.length}
+          </Text>
+          <View style={styles.newsControls}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Previous news story"
+              hitSlop={8}
+              onPress={() => setNewsPage((page) => (page - 1 + newsItems.length) % newsItems.length)}
+              style={[styles.newsControl, { backgroundColor: palette.surface }]}
+            >
+              <Text style={[styles.newsControlLabel, { color: palette.text }]}>‹</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Next news story"
+              hitSlop={8}
+              onPress={() => setNewsPage((page) => (page + 1) % newsItems.length)}
+              style={[styles.newsControl, { backgroundColor: palette.surface }]}
+            >
+              <Text style={[styles.newsControlLabel, { color: palette.text }]}>›</Text>
+            </Pressable>
+          </View>
+        </View>
+      )}
       {sample && hasGithubSource && <Text style={[styles.sample, { color: palette.muted }]}>Sample GitHub data · connect GitHub for live updates</Text>}
     </View>
   );
@@ -302,6 +366,7 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     position: "relative",
   },
+  transparentCard: { backgroundColor: "transparent", borderColor: "transparent" },
   header: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 24 },
   accentMark: { width: 4, height: 16, borderRadius: 2 },
   name: { fontSize: 14, fontWeight: "600", letterSpacing: 0.1 },
@@ -320,6 +385,10 @@ const styles = StyleSheet.create({
   streakRow: { flexDirection: "row", gap: 3 },
   streakCell: { width: 10, height: 10, borderRadius: 3 },
   itemTitle: { fontWeight: "600" },
+  newsPager: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 8 },
+  newsControls: { flexDirection: "row", alignItems: "center", gap: 6 },
+  newsControl: { width: 28, height: 28, borderRadius: 14, alignItems: "center", justifyContent: "center" },
+  newsControlLabel: { fontSize: 21, lineHeight: 24, fontWeight: "500" },
   image: { width: 48, height: 48, borderRadius: 12 },
   button: { alignSelf: "flex-start", minHeight: 48, justifyContent: "center", paddingHorizontal: 16, paddingVertical: 10 },
   progress: { gap: 4 },
@@ -328,18 +397,16 @@ const styles = StyleSheet.create({
   buttonLabel: { fontSize: 14, fontWeight: "600" },
   linkLabel: { fontSize: 13, fontWeight: "600", textDecorationLine: "underline" },
   sample: { fontSize: 10, lineHeight: 14 },
-  toggle: {
-    padding: 8,
-    backgroundColor: "#211F26",
-    borderRadius: 20,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
+  toolRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
+  switchTrack: { width: 38, height: 22, borderRadius: 11, padding: 3, flexDirection: "row", alignItems: "center" },
+  switchThumb: { width: 16, height: 16, borderRadius: 8, backgroundColor: "#FFFFFF" },
+  sliderLabelRow: { flexDirection: "row", justifyContent: "space-between", gap: 8 },
+  sliderTrack: { height: 8, borderRadius: 4, overflow: "hidden" },
+  badge: { alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999 },
+  badgeText: { fontSize: 10, lineHeight: 14, fontWeight: "600" },
   toggleLabel: { fontSize: 12, fontWeight: "500" },
-  sliderContainer: { flexDirection: "row", alignItems: "center", gap: 8 },
+  sliderContainer: { gap: 6 },
   sliderValue: { fontSize: 12, fontWeight: "500" },
-  sliderTrack: { height: 12, backgroundColor: "#211F26", borderRadius: 6, overflow: "hidden" },
   chip: {
     paddingHorizontal: 12,
     paddingVertical: 6,

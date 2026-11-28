@@ -38,6 +38,7 @@ internal class WidgetRenderer(
   private val spec = payload.getJSONObject("spec")
   private val data: JSONObject? = payload.optJSONObject("data")
   private val sample = payload.optBoolean("sample", false)
+  private val transparentCanvas = WidgetStore(context).hasTransparentBackground(widgetId)
   private val pkg = context.packageName
   private val presentation = spec.optJSONObject("presentation")
   private val palette = paletteFor(
@@ -49,8 +50,8 @@ internal class WidgetRenderer(
 
   fun render(): RemoteViews {
     val root = RemoteViews(pkg, R.layout.widget_runtime_root)
-    root.setInt(R.id.wr_root, "setBackgroundColor", palette.background)
-    val backgroundAssetId = presentation?.optString("backgroundImageAssetId")?.takeIf { it.isNotBlank() && it != "null" }
+    root.setInt(R.id.wr_root, "setBackgroundColor", if (transparentCanvas) Color.TRANSPARENT else palette.background)
+    val backgroundAssetId = presentation?.optString("backgroundImageAssetId")?.takeIf { !transparentCanvas && it.isNotBlank() && it != "null" }
     val backgroundItem = backgroundAssetId?.let { data?.optJSONObject("asset_$it")?.optJSONArray("items")?.optJSONObject(0) }
     val backgroundBitmap = backgroundItem?.optString("imageData")?.takeIf { it.isNotBlank() }?.let(::decodeImage)
     if (backgroundBitmap != null) {
@@ -71,7 +72,7 @@ internal class WidgetRenderer(
       setInt(R.id.wr_refresh, "setColorFilter", palette.accent)
       setOnClickPendingIntent(R.id.wr_refresh, refreshWidget())
     })
-    root.addView(R.id.wr_content, node(spec.getJSONObject("root"), inRow = false))
+    root.addView(R.id.wr_content, node(spec.getJSONObject("root"), inRow = false, transparentRoot = transparentCanvas))
     if (sample) {
       root.addView(R.id.wr_content, spacer(6, inRow = false))
       root.addView(R.id.wr_content, text("Sample data · connect GitHub in the app", "caption"))
@@ -86,9 +87,9 @@ internal class WidgetRenderer(
     return PendingIntent.getBroadcast(context, requestCode(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
   }
 
-  private fun node(node: JSONObject, inRow: Boolean): RemoteViews =
+  private fun node(node: JSONObject, inRow: Boolean, transparentRoot: Boolean = false): RemoteViews =
     when (node.optString("type")) {
-      "column", "row" -> container(node)
+      "column", "row" -> container(node, transparentRoot)
       "text" -> text(template(node.optString("text")), if (node.optString("weight") == "bold") "title" else node.optString("style", "body"), node.optString("weight")).apply {
         val defaultSize = when (node.optString("style", "body")) { "title" -> 17; "caption" -> 10; else -> 14 }
         setTextViewTextSize(R.id.wr_text, TypedValue.COMPLEX_UNIT_SP, node.optInt("fontSizeDp", defaultSize).coerceIn(10, 32).toFloat())
@@ -105,15 +106,20 @@ internal class WidgetRenderer(
       "divider" -> RemoteViews(pkg, R.layout.wr_divider).apply { setInt(R.id.wr_divider, "setBackgroundColor", palette.divider) }
       "spacer" -> spacer(node.optInt("sizeDp", 8), inRow)
       "button" -> button(node)
+      "toggle" -> toggle(node)
+      "slider" -> slider(node)
+      "chip" -> badge(node.optString("label"), if (node.optBoolean("isSelected", false)) "info" else "neutral")
+      "shape" -> shape(node)
+      "badge" -> badge(node.optString("label"), node.optString("tone"))
       // Unknown types come from a newer schema: skip them rather than fail the whole widget.
       else -> RemoteViews(pkg, R.layout.wr_spacer_4)
     }
 
-  private fun container(node: JSONObject): RemoteViews {
+  private fun container(node: JSONObject, transparentRoot: Boolean): RemoteViews {
     val isRow = node.optString("type") == "row"
     val views = RemoteViews(pkg, if (isRow) R.layout.wr_row else R.layout.wr_column)
     val gap = node.optInt("gap", 0)
-    if (node.optBoolean("surface", false)) {
+    if (node.optBoolean("surface", false) && !transparentRoot) {
       views.setInt(R.id.wr_container, "setBackgroundColor", palette.surface)
       val padding = (node.optInt("paddingDp", 8).coerceIn(0, 24) * context.resources.displayMetrics.density).toInt()
       views.setViewPadding(R.id.wr_container, padding, padding, padding, padding)
@@ -163,6 +169,80 @@ internal class WidgetRenderer(
         setViewLayoutHeight(R.id.wr_progress_track, height.toFloat(), TypedValue.COMPLEX_UNIT_DIP)
         setViewLayoutWidth(R.id.wr_progress_fill, (width * (value / max).coerceIn(0.0, 1.0)).toFloat(), TypedValue.COMPLEX_UNIT_DIP)
         setViewLayoutHeight(R.id.wr_progress_fill, height.toFloat(), TypedValue.COMPLEX_UNIT_DIP)
+      }
+    }
+  }
+
+  private fun slider(node: JSONObject): RemoteViews {
+    val min = node.optInt("minValue", 0)
+    val max = node.optInt("maxValue", 100).coerceAtLeast(min + 1)
+    val value = resolve(node.optString("valueBinding"))?.toDoubleOrNull()?.toInt()?.coerceIn(min, max) ?: min
+    val width = 128
+    val height = 7
+    return RemoteViews(pkg, R.layout.wr_progress).apply {
+      setTextViewText(R.id.wr_progress_label, "${node.optString("label")}: $value")
+      setTextColor(R.id.wr_progress_label, palette.muted)
+      setInt(R.id.wr_progress_track, "setBackgroundColor", palette.divider)
+      setInt(R.id.wr_progress_fill, "setBackgroundColor", palette.accent)
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        setViewLayoutWidth(R.id.wr_progress_track, width.toFloat(), TypedValue.COMPLEX_UNIT_DIP)
+        setViewLayoutHeight(R.id.wr_progress_track, height.toFloat(), TypedValue.COMPLEX_UNIT_DIP)
+        setViewLayoutWidth(R.id.wr_progress_fill, (width * (value - min).toFloat() / (max - min)).coerceIn(0f, width.toFloat()), TypedValue.COMPLEX_UNIT_DIP)
+        setViewLayoutHeight(R.id.wr_progress_fill, height.toFloat(), TypedValue.COMPLEX_UNIT_DIP)
+      }
+    }
+  }
+
+  private fun toggle(node: JSONObject): RemoteViews {
+    val isOn = node.optBoolean("isOn", false)
+    return badge("${node.optString("label")} · ${if (isOn) "ON" else "OFF"}", if (isOn) "success" else "neutral")
+  }
+
+  private fun badge(label: String, tone: String): RemoteViews {
+    val background = when (tone) {
+      "success", "info", "danger", "warning" -> when (tone) {
+        "success" -> R.drawable.wr_badge_success
+        "info" -> R.drawable.wr_badge_info
+        "danger" -> R.drawable.wr_badge_danger
+        else -> R.drawable.wr_badge_warning
+      }
+      else -> R.drawable.wr_badge_neutral
+    }
+    val foreground = if (tone == "neutral") palette.text else android.graphics.Color.WHITE
+    return RemoteViews(pkg, R.layout.wr_badge).apply {
+      setTextViewText(R.id.wr_badge, label)
+      setTextColor(R.id.wr_badge, foreground)
+      setInt(R.id.wr_badge, "setBackgroundResource", background)
+    }
+  }
+
+  private fun shape(node: JSONObject): RemoteViews {
+    val shape = node.optString("shape", "rounded_rectangle")
+    val drawable = when (shape) {
+      "circle" -> R.drawable.wr_shape_circle
+      "square" -> R.drawable.wr_shape_square
+      "pill" -> R.drawable.wr_shape_pill
+      "line" -> R.drawable.wr_shape_line
+      else -> R.drawable.wr_shape_rounded
+    }
+    val color = when (node.optString("colorToken", "accent")) {
+      "background" -> palette.background
+      "surface" -> palette.surface
+      "text" -> palette.text
+      "muted" -> palette.muted
+      "border" -> palette.divider
+      else -> palette.accent
+    }
+    var width = node.optInt("widthDp", 32).coerceIn(1, 240)
+    var height = node.optInt("heightDp", 32).coerceIn(1, 240)
+    if (shape == "circle") minOf(width, height).also { width = it; height = it }
+    if (shape == "line") height = maxOf(height, 2)
+    return RemoteViews(pkg, R.layout.wr_shape).apply {
+      setImageViewResource(R.id.wr_shape, drawable)
+      setInt(R.id.wr_shape, "setColorFilter", color)
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        setViewLayoutWidth(R.id.wr_shape, width.toFloat(), TypedValue.COMPLEX_UNIT_DIP)
+        setViewLayoutHeight(R.id.wr_shape, height.toFloat(), TypedValue.COMPLEX_UNIT_DIP)
       }
     }
   }
@@ -251,7 +331,7 @@ internal class WidgetRenderer(
 
   private fun decodeImage(encoded: String): Bitmap? {
     // The API caps downloaded images at 512 KB (about 683 KB of base64). Decode
-    // bounds first and downsample before sending the bitmap through RemoteViews.
+    // bounds first and retain up to 512 px so large widget images stay sharp.
     if (encoded.length > 700_000) return null
     return runCatching {
       val bytes = Base64.decode(encoded, Base64.DEFAULT)
@@ -261,9 +341,22 @@ internal class WidgetRenderer(
         null
       } else {
         var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 192) sample *= 2
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1024) sample *= 2
         val options = BitmapFactory.Options().apply { inSampleSize = sample }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        if (decoded == null || maxOf(decoded.width, decoded.height) <= MAX_WIDGET_IMAGE_SIDE_PX) {
+          decoded
+        } else {
+          val scale = MAX_WIDGET_IMAGE_SIDE_PX.toFloat() / maxOf(decoded.width, decoded.height)
+          val scaled = Bitmap.createScaledBitmap(
+            decoded,
+            (decoded.width * scale).toInt().coerceAtLeast(1),
+            (decoded.height * scale).toInt().coerceAtLeast(1),
+            true,
+          )
+          if (scaled !== decoded) decoded.recycle()
+          scaled
+        }
       }
     }.getOrNull()
   }
@@ -429,6 +522,7 @@ internal class WidgetRenderer(
   private data class Palette(val background: Int, val surface: Int, val text: Int, val muted: Int, val accent: Int, val divider: Int, val clockLayout: Int)
 
   private companion object {
+    const val MAX_WIDGET_IMAGE_SIDE_PX = 512
     const val MISSING = "–"
     const val SCHEME = "web2widgets"
     val PLACEHOLDER = Regex("""\{\{\s*([^{}]*?)\s*\}\}""")

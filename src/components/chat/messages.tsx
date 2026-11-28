@@ -7,7 +7,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-nati
 import { colors, radius, spacing, typography } from "@/theme/tokens";
 import { hostFromUrl } from "@/utils/url";
 import { SpecPreview } from "@/components/widget-preview/spec-preview";
-import type { DesignReview, WidgetDataMap, WidgetSpec } from "@/services/widget-api";
+import type { DesignReview, WidgetDataMap, WidgetSpec } from "@/client/api";
 import type { PlaceOutcome } from "@/features/home-screen/home-screen-widgets";
 
 export const UserMessage = memo(function UserMessage({ text, url, imageUri }: { text: string; url: string | null; imageUri?: string | null }) {
@@ -112,6 +112,8 @@ export function GeneratedWidgetMessage({
   designReviewError,
   onAdd,
   onReview,
+  transparentBackground,
+  onToggleTransparentBackground,
 }: {
   text: string;
   spec: WidgetSpec;
@@ -125,6 +127,8 @@ export function GeneratedWidgetMessage({
   designReviewError?: string;
   onAdd: () => void;
   onReview: () => void;
+  transparentBackground: boolean;
+  onToggleTransparentBackground: (enabled: boolean) => void;
 }) {
   const canRetry = placement?.kind === "failed";
   return (
@@ -132,7 +136,17 @@ export function GeneratedWidgetMessage({
       <AssistantAvatar />
       <View style={styles.generatedBody}>
         <Text style={styles.assistantText}>{text}</Text>
-        <SpecPreview spec={spec} data={data} sample={sample} />
+        <Pressable
+          onPress={() => onToggleTransparentBackground(!transparentBackground)}
+          accessibilityRole="switch"
+          accessibilityLabel="Transparent widget background"
+          accessibilityState={{ checked: transparentBackground }}
+          style={styles.transparencyToggle}
+        >
+          <Text style={styles.transparencyText}>Transparent background</Text>
+          <Text style={[styles.transparencyValue, transparentBackground && styles.transparencyEnabled]}>{transparentBackground ? "On" : "Off"}</Text>
+        </Pressable>
+        <SpecPreview spec={spec} data={data} sample={sample} transparentBackground={transparentBackground} />
         {dataError ? <Text style={styles.dataError}>Live data could not be loaded: {dataError}</Text> : null}
         {designReview ? (
           <View style={styles.reviewCard}>
@@ -236,6 +250,10 @@ const styles = StyleSheet.create({
     lineHeight: 24,
     color: colors.text,
   },
+  transparencyToggle: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.md, backgroundColor: colors.surface },
+  transparencyText: { ...typography.body, color: colors.text, fontSize: 13 },
+  transparencyValue: { ...typography.meta, color: colors.textMuted },
+  transparencyEnabled: { color: colors.brand },
   pending: {
     flexDirection: "row",
     alignItems: "center",

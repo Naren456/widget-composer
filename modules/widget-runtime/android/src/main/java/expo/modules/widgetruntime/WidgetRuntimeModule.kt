@@ -35,6 +35,12 @@ class WidgetRuntimeModule : Module() {
       ComposerWidgetProvider.updateAll(context)
     }
 
+    Function("setTransparentBackground") { widgetId: String, enabled: Boolean ->
+      WidgetStore(context).setTransparentBackground(widgetId, enabled)
+      ComposerWidgetProvider.updateAll(context)
+      true
+    }
+
     Function("setBackgroundRefreshCredentials") { apiBaseUrl: String, userId: String, accessToken: String, refreshToken: String ->
       require(apiBaseUrl.startsWith("https://") || apiBaseUrl.startsWith("http://")) { "API URL must use HTTP or HTTPS." }
       require(userId.isNotBlank() && accessToken.isNotBlank() && refreshToken.isNotBlank()) { "Background refresh credentials are incomplete." }

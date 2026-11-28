@@ -22,10 +22,8 @@ import {
   WelcomePage,
   type PageProps,
 } from "@/features/onboarding/pages";
+import { PAGE_PADDING, styles } from "@/features/onboarding/onboarding-screen-styles";
 import { PrimaryButton } from "@/components/ui/primary-button";
-import { colors } from "@/theme/tokens";
-
-const PAGE_PADDING = 24;
 
 const pages: { key: string; Page: ComponentType<PageProps>; button: string; primary?: boolean }[] = [
   { key: "welcome", Page: WelcomePage, button: "Get Started", primary: true },
@@ -43,7 +41,7 @@ export function OnboardingScreen({ onDone }: Props) {
   const insets = useSafeAreaInsets();
   const scrollRef = useRef<ScrollViewInstance>(null);
   const [index, setIndex] = useState(0);
-  // Measured rather than read from the window so server-rendered web output hydrates cleanly.
+  // Measure the available page area so each onboarding page fits its container.
   const [{ width, height: pageHeight }, setPageSize] = useState({ width: 0, height: 0 });
   const current = pages[index];
   const isLast = index === pages.length - 1;
@@ -132,47 +130,3 @@ export function OnboardingScreen({ onDone }: Props) {
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
-  topBar: {
-    height: 40,
-    paddingHorizontal: PAGE_PADDING,
-    alignItems: "flex-end",
-    justifyContent: "center",
-  },
-  skip: {
-    color: colors.textMuted,
-    fontSize: 15,
-    fontWeight: "500",
-  },
-  pager: {
-    flex: 1,
-  },
-  page: {
-    paddingHorizontal: PAGE_PADDING,
-    paddingBottom: 16,
-  },
-  footer: {
-    paddingHorizontal: PAGE_PADDING,
-    gap: 20,
-  },
-  dots: {
-    flexDirection: "row",
-    justifyContent: "center",
-    gap: 8,
-  },
-  dot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: colors.track,
-  },
-  dotActive: {
-    width: 24,
-    backgroundColor: colors.brand,
-  },
-});

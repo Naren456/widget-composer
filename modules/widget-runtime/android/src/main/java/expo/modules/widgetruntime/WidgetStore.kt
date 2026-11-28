@@ -30,6 +30,15 @@ internal class WidgetStore(context: Context) {
     prefs.edit().putString(WIDGET + widgetId, payload).putString(LATEST, widgetId).apply()
   }
 
+  fun setTransparentBackground(widgetId: String, enabled: Boolean) {
+    check(prefs.edit().putBoolean(TRANSPARENT_BACKGROUND + widgetId, enabled).commit()) {
+      "Could not save the widget background setting."
+    }
+  }
+
+  fun hasTransparentBackground(widgetId: String): Boolean =
+    prefs.getBoolean(TRANSPARENT_BACKGROUND + widgetId, false)
+
   fun saveBackgroundRefreshCredentials(apiBaseUrl: String, userId: String, accessToken: String, refreshToken: String) {
     check(
       prefs.edit()
@@ -113,7 +122,20 @@ internal class WidgetStore(context: Context) {
   fun boundWidget(appWidgetId: Int): String? = prefs.getString(INSTANCE + appWidgetId, null)
 
   fun unbind(appWidgetId: Int) {
-    prefs.edit().remove(INSTANCE + appWidgetId).apply()
+    prefs.edit().remove(INSTANCE + appWidgetId).remove(NEWS_PAGE + appWidgetId).apply()
+  }
+
+  fun newsPage(appWidgetId: Int): Int = prefs.getInt(NEWS_PAGE + appWidgetId, 0)
+
+  fun advanceNewsPage(appWidgetId: Int, itemCount: Int, direction: Int): Int {
+    if (itemCount < 1) return 0
+    synchronized(prefs) {
+      val next = (newsPage(appWidgetId) + direction + itemCount) % itemCount
+      check(prefs.edit().putInt(NEWS_PAGE + appWidgetId, next).commit()) {
+        "Could not save the widget news page."
+      }
+      return next
+    }
   }
 
   /** Keeps removal events until the app confirms that the API has reconciled them. */
@@ -179,6 +201,8 @@ internal class WidgetStore(context: Context) {
     const val REFRESH_TOKEN = "background_refresh_token"
     const val WIDGET = "widget:"
     const val INSTANCE = "instance:"
+    const val NEWS_PAGE = "news_page:"
+    const val TRANSPARENT_BACKGROUND = "transparent_background:"
     const val LATEST = "latest"
     const val DEVICE_ID = "device_id"
     const val REMOVALS = "pending_removals"

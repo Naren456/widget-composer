@@ -64,11 +64,33 @@ internal class ComposerGlanceWidget : GlanceAppWidget() {
     val store = WidgetStore(context)
     val widgetId = store.boundWidget(appWidgetId) ?: store.latestId()?.also { store.bind(appWidgetId, it) }
     val payload = widgetId?.let(store::get)
+    val transparentCanvas = widgetId?.let(store::hasTransparentBackground) ?: false
     val spec = payload?.optJSONObject("spec")
     val schemaVersion = spec?.optInt("schemaVersion") ?: 0
     // Future schema versions may add fields or node types; known nodes remain renderable.
     val invalidSchemaVersion = schemaVersion < 1
     val data = payload?.optJSONObject("data")
+    val newsSourceId = spec?.optJSONArray("dataSources")?.let { sources ->
+      (0 until sources.length()).firstNotNullOfOrNull { index ->
+        sources.optJSONObject(index)?.takeIf { it.optString("connector") == "news" }
+          ?.optString("id")?.takeIf(String::isNotBlank)
+      }
+    }
+    val newsItems = newsSourceId?.let { data?.optJSONObject(it)?.optJSONArray("items") }
+    val newsCount = minOf(newsItems?.length() ?: 0, 5)
+    val newsPage = if (newsCount > 0) store.newsPage(appWidgetId).mod(newsCount) else 0
+    val renderData = if (data != null && newsSourceId != null && newsCount > 0) {
+      runCatching {
+        JSONObject(data.toString()).apply {
+          val source = optJSONObject(newsSourceId)
+          val selectedItem = newsItems?.optJSONObject(newsPage)
+          if (source != null && selectedItem != null) {
+            source.put("items", JSONArray().put(selectedItem))
+            source.put("count", 1)
+          }
+        }
+      }.getOrDefault(data)
+    } else data
     val presentation = spec?.optJSONObject("presentation")
     val palette = WidgetPalette.from(
       context,
@@ -76,8 +98,8 @@ internal class ComposerGlanceWidget : GlanceAppWidget() {
       presentation?.optString("fontFamily") ?: "sans",
       presentation?.optJSONObject("palette"),
     )
-    val backgroundAssetId = presentation?.optString("backgroundImageAssetId")?.takeIf { it.isNotBlank() && it != "null" }
-    val images = if (spec != null) decodeImages(spec.optJSONObject("root"), data, backgroundAssetId) else emptyMap()
+    val backgroundAssetId = presentation?.optString("backgroundImageAssetId")?.takeIf { !transparentCanvas && it.isNotBlank() && it != "null" }
+    val images = if (spec != null) decodeImages(spec.optJSONObject("root"), renderData, backgroundAssetId) else emptyMap()
     val homeIntent = Intent(Intent.ACTION_VIEW, Uri.parse("web2widgets://home?widget=${Uri.encode(widgetId.orEmpty())}"))
       .setPackage(context.packageName)
       .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -92,7 +114,7 @@ internal class ComposerGlanceWidget : GlanceAppWidget() {
       Box(
         modifier = GlanceModifier
           .fillMaxSize()
-          .background(palette.background)
+          .background(if (transparentCanvas) Color.Transparent else palette.background)
           .cornerRadius(24.dp)
           .clickable(actionStartActivity(homeIntent))
           .padding(outerPadding),
@@ -130,7 +152,17 @@ internal class ComposerGlanceWidget : GlanceAppWidget() {
             Spacer(GlanceModifier.height(if (compact) 4.dp else 8.dp))
             val root = spec.optJSONObject("root")
             if (root != null) {
-              WidgetNodeView(root, data, images, palette, context, homeIntent, widgetId.orEmpty(), compact)
+              WidgetNodeView(root, renderData, images, palette, context, homeIntent, widgetId.orEmpty(), compact, transparentCanvas)
+            }
+            if (newsCount > 1 && newsSourceId != null) {
+              Spacer(GlanceModifier.height(if (compact) 4.dp else 8.dp))
+              Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("${newsPage + 1} / $newsCount", style = textStyle(palette.muted, 10, FontWeight.Medium, palette.fontFamily))
+                Spacer(GlanceModifier.width(8.dp))
+                NewsPageButton("‹", "previous", newsSourceId, palette)
+                Spacer(GlanceModifier.width(4.dp))
+                NewsPageButton("›", "next", newsSourceId, palette)
+              }
             }
             if (!compact && payload?.optBoolean("sample", false) == true) {
               Spacer(GlanceModifier.height(5.dp))
@@ -198,13 +230,27 @@ internal class ComposerGlanceWidget : GlanceAppWidget() {
         null
       } else {
         var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 192) sample *= 2
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1024) sample *= 2
+        val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+        if (decoded == null || maxOf(decoded.width, decoded.height) <= MAX_WIDGET_IMAGE_SIDE_PX) {
+          decoded
+        } else {
+          val scale = MAX_WIDGET_IMAGE_SIDE_PX.toFloat() / maxOf(decoded.width, decoded.height)
+          val scaled = Bitmap.createScaledBitmap(
+            decoded,
+            (decoded.width * scale).toInt().coerceAtLeast(1),
+            (decoded.height * scale).toInt().coerceAtLeast(1),
+            true,
+          )
+          if (scaled !== decoded) decoded.recycle()
+          scaled
+        }
       }
     }.getOrNull()
   }
 
   private companion object {
+    const val MAX_WIDGET_IMAGE_SIDE_PX = 512
     val IMAGE_BINDING = Regex("""^([a-z][a-z0-9_]{0,23})\.items\[(\d{1,2})\]\.imageUrl$""")
     val ASSET_BINDING = Regex("""^asset_[0-9a-f-]{36}$""", RegexOption.IGNORE_CASE)
   }
@@ -244,6 +290,21 @@ private data class WidgetPalette(
 }
 
 internal val REFRESH_WIDGET_ID_KEY = ActionParameters.Key<String>("widgetId")
+private val NEWS_SOURCE_ID_KEY = ActionParameters.Key<String>("newsSourceId")
+private val NEWS_DIRECTION_KEY = ActionParameters.Key<String>("direction")
+
+@Composable
+private fun NewsPageButton(label: String, direction: String, sourceId: String, palette: WidgetPalette) {
+  val action = actionRunCallback<NewsSlideAction>(
+    actionParametersOf(NEWS_SOURCE_ID_KEY to sourceId, NEWS_DIRECTION_KEY to direction),
+  )
+  Box(
+    modifier = GlanceModifier.size(28.dp).background(palette.surface).cornerRadius(14.dp).clickable(action),
+    contentAlignment = Alignment.Center,
+  ) {
+    Text(label, style = textStyle(palette.text, 18, FontWeight.Medium, palette.fontFamily))
+  }
+}
 
 class RefreshWidgetAction : ActionCallback {
   override suspend fun onAction(
@@ -260,6 +321,34 @@ class RefreshWidgetAction : ActionCallback {
   }
 }
 
+class NewsSlideAction : ActionCallback {
+  override suspend fun onAction(
+    context: Context,
+    glanceId: androidx.glance.GlanceId,
+    parameters: ActionParameters,
+  ) {
+    val sourceId = parameters[NEWS_SOURCE_ID_KEY]
+    val direction = parameters[NEWS_DIRECTION_KEY]
+    if (sourceId.isNullOrBlank()) return
+    val step = when (direction) {
+      "next" -> 1
+      "previous" -> -1
+      else -> return
+    }
+
+    val manager = GlanceAppWidgetManager(context)
+    val appWidgetId = manager.getAppWidgetId(glanceId)
+    val store = WidgetStore(context)
+    val widgetId = store.boundWidget(appWidgetId) ?: return
+    val items = store.get(widgetId)?.optJSONObject("data")?.optJSONObject(sourceId)?.optJSONArray("items")
+    val count = minOf(items?.length() ?: 0, 5)
+    if (count < 2) return
+
+    store.advanceNewsPage(appWidgetId, count, step)
+    GlanceWidgetUpdates.update(context, appWidgetId)
+  }
+}
+
 @OptIn(ExperimentalGlanceRemoteViewsApi::class)
 @Composable
 private fun WidgetNodeView(
@@ -271,12 +360,13 @@ private fun WidgetNodeView(
   homeIntent: Intent,
   widgetId: String,
   compact: Boolean,
+  transparentCanvas: Boolean = false,
 ) {
   when (node.optString("type")) {
     "column" -> {
       val children = node.optJSONArray("children") ?: JSONArray()
       var modifier = GlanceModifier.fillMaxWidth()
-      if (node.optBoolean("surface", false)) {
+      if (node.optBoolean("surface", false) && !transparentCanvas) {
         modifier = modifier.background(palette.surface).cornerRadius(node.optInt("radiusDp", 16).coerceIn(0, 24).dp)
           .padding(if (compact) node.optInt("paddingDp", 8).coerceIn(0, 12).dp else node.optInt("paddingDp", 12).coerceIn(0, 24).dp)
       }
@@ -290,7 +380,7 @@ private fun WidgetNodeView(
     "row" -> {
       val children = node.optJSONArray("children") ?: JSONArray()
       var modifier = GlanceModifier.fillMaxWidth()
-      if (node.optBoolean("surface", false)) {
+      if (node.optBoolean("surface", false) && !transparentCanvas) {
         modifier = modifier.background(palette.surface).cornerRadius(node.optInt("radiusDp", 16).coerceIn(0, 24).dp)
           .padding(if (compact) node.optInt("paddingDp", 8).coerceIn(0, 12).dp else node.optInt("paddingDp", 12).coerceIn(0, 24).dp)
       }
@@ -453,6 +543,88 @@ private fun WidgetNodeView(
         contentAlignment = Alignment.Center,
       ) {
         Text(label, style = textStyle(Color(materialOnColor(palette.accent.toArgb())), 14, FontWeight.Medium, palette.fontFamily), maxLines = 1)
+      }
+    }
+    "toggle" -> {
+      val isOn = node.optBoolean("isOn", false)
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(node.optString("label"), style = textStyle(palette.text, 12, FontWeight.Medium, palette.fontFamily), maxLines = 1)
+        Spacer(GlanceModifier.width(8.dp))
+        Box(
+          modifier = GlanceModifier.width(34.dp).height(20.dp)
+            .background(if (isOn) palette.accent else palette.divider).cornerRadius(10.dp),
+          contentAlignment = if (isOn) Alignment.CenterEnd else Alignment.CenterStart,
+        ) {
+          Box(GlanceModifier.padding(3.dp).size(14.dp).background(Color.White).cornerRadius(7.dp)) {}
+        }
+      }
+    }
+    "slider" -> {
+      val min = node.optInt("minValue", 0)
+      val max = node.optInt("maxValue", 100).coerceAtLeast(min + 1)
+      val value = resolve(data, node.optString("valueBinding"))?.toDoubleOrNull()?.toInt()?.coerceIn(min, max) ?: min
+      val width = if (compact) 96 else 144
+      val height = 6
+      val fill = ((width * (value - min).toFloat() / (max - min)).toInt()).coerceIn(0, width)
+      Column {
+        Text("${node.optString("label")}: $value", style = textStyle(palette.muted, 10, FontWeight.Normal, palette.fontFamily), maxLines = 1)
+        Box(GlanceModifier.width(width.dp).height(height.dp).background(palette.divider).cornerRadius(3.dp)) {
+          if (fill > 0) Box(GlanceModifier.width(fill.dp).height(height.dp).background(palette.accent).cornerRadius(3.dp)) {}
+        }
+      }
+    }
+    "chip" -> {
+      val selected = node.optBoolean("isSelected", false)
+      val background = if (selected) palette.accent else palette.surface
+      val foreground = if (selected) Color(materialOnColor(background.toArgb())) else palette.muted
+      Box(
+        modifier = GlanceModifier.background(background).cornerRadius(18.dp).padding(horizontal = 10.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+      ) {
+        Text(node.optString("label"), style = textStyle(foreground, 11, FontWeight.Medium, palette.fontFamily), maxLines = 1)
+      }
+    }
+    "shape" -> {
+      var width = node.optInt("widthDp", 32).coerceIn(1, 240)
+      var height = node.optInt("heightDp", 32).coerceIn(1, 240)
+      val shape = node.optString("shape")
+      if (shape == "circle") {
+        val diameter = minOf(width, height)
+        width = diameter
+        height = diameter
+      }
+      val color = when (node.optString("colorToken", "accent")) {
+        "background" -> palette.background
+        "surface" -> palette.surface
+        "text" -> palette.text
+        "muted" -> palette.muted
+        "border" -> palette.divider
+        else -> palette.accent
+      }
+      val radius = when (shape) {
+        "circle" -> minOf(width, height) / 2
+        "pill" -> minOf(width, height) / 2
+        "rounded_rectangle" -> minOf(12, minOf(width, height) / 4)
+        else -> 0
+      }
+      Box(
+        modifier = GlanceModifier.size(width.dp, if (shape == "line") maxOf(2, height).dp else height.dp)
+          .background(color).cornerRadius(radius.dp),
+      ) {}
+    }
+    "badge" -> {
+      val (background, foreground) = when (node.optString("tone")) {
+        "success" -> Color(0xFF1B5E20) to Color.White
+        "warning" -> Color(0xFFF9A825) to Color(0xFF211F1A)
+        "danger" -> Color(0xFFB3261E) to Color.White
+        "info" -> Color(0xFF1565C0) to Color.White
+        else -> palette.surface to palette.text
+      }
+      Box(
+        modifier = GlanceModifier.background(background).cornerRadius(18.dp).padding(horizontal = 9.dp, vertical = 5.dp),
+        contentAlignment = Alignment.Center,
+      ) {
+        Text(node.optString("label"), style = textStyle(foreground, 10, FontWeight.Medium, palette.fontFamily), maxLines = 1)
       }
     }
   }

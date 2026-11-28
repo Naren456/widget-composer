@@ -1,13 +1,16 @@
 /* Generated from the backend WidgetSpec Zod schema. Do not edit by hand. */
-export const WIDGET_CONTRACT_VERSION = 10 as const;
-export const WIDGET_CONTRACT_SHA256 = "2509267e0d52936cb2b08494625ac08742b0846a64cbe1e7f4c031cc38e3c890" as const;
+export const WIDGET_CONTRACT_VERSION = 12 as const;
+export const WIDGET_CONTRACT_SHA256 = "a64297f1016c61d9125bad712264a65957bc8531dd111a7a46a70125660f5db3" as const;
 export type _Schema0 =
   | {
       type: "column" | "row";
       gap?: number;
+      gapRole?: "none" | "extraSmall" | "small" | "medium" | "large" | "extraLarge" | "extraExtraLarge";
       surface?: boolean;
       radiusDp?: number;
+      shapeRole?: "extraSmall" | "small" | "medium" | "large" | "extraLarge" | "full";
       paddingDp?: number;
+      paddingRole?: "none" | "extraSmall" | "small" | "medium" | "large" | "extraLarge" | "extraExtraLarge";
       /**
        * @minItems 1
        * @maxItems 12
@@ -18,9 +21,33 @@ export type _Schema0 =
       type: "text";
       text: string;
       style?: "title" | "body" | "caption";
+      typographyRole?: "display" | "headline" | "title" | "body" | "label" | "numeral";
       fontSizeDp?: number;
       weight?: "normal" | "medium" | "bold";
       colorToken?: "text" | "muted" | "accent";
+      colorRole?:
+        | "primary"
+        | "onPrimary"
+        | "primaryContainer"
+        | "onPrimaryContainer"
+        | "secondary"
+        | "onSecondary"
+        | "secondaryContainer"
+        | "onSecondaryContainer"
+        | "tertiary"
+        | "onTertiary"
+        | "tertiaryContainer"
+        | "onTertiaryContainer"
+        | "background"
+        | "onBackground"
+        | "surface"
+        | "onSurface"
+        | "surfaceVariant"
+        | "onSurfaceVariant"
+        | "outline"
+        | "outlineVariant"
+        | "error"
+        | "onError";
     }
   | {
       type: "image";
@@ -31,6 +58,7 @@ export type _Schema0 =
       heightDp?: number;
       fit?: "cover" | "contain";
       radiusDp?: number;
+      shapeRole?: "extraSmall" | "small" | "medium" | "large" | "extraLarge" | "full";
     }
   | {
       type: "link";
@@ -88,6 +116,7 @@ export type _Schema0 =
   | {
       type: "spacer";
       sizeDp: number;
+      sizeRole?: "none" | "extraSmall" | "small" | "medium" | "large" | "extraLarge" | "extraExtraLarge";
     }
   | {
       type: "button";
@@ -127,13 +156,25 @@ export type _Schema0 =
       label: string;
       isSelected: boolean;
       valueBinding: string;
+    }
+  | {
+      type: "shape";
+      shape: "circle" | "square" | "rounded_rectangle" | "pill" | "line";
+      colorToken?: "background" | "surface" | "text" | "muted" | "accent" | "border";
+      widthDp: number;
+      heightDp: number;
+    }
+  | {
+      type: "badge";
+      label: string;
+      tone: "neutral" | "info" | "success" | "warning" | "danger";
     };
 
 /**
  * Declarative, versioned WidgetComposer component tree.
  */
 export interface WidgetSpec {
-  schemaVersion: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
+  schemaVersion: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12;
   name: string;
   presentation: {
     theme: "light" | "dark" | "system";
@@ -146,6 +187,58 @@ export interface WidgetSpec {
       muted: string;
       accent: string;
       border: string;
+    };
+    designSystem?: "material3-expressive";
+    seedColor?: string;
+    colorSchemes?: {
+      light: {
+        primary: string;
+        onPrimary: string;
+        primaryContainer: string;
+        onPrimaryContainer: string;
+        secondary: string;
+        onSecondary: string;
+        secondaryContainer: string;
+        onSecondaryContainer: string;
+        tertiary: string;
+        onTertiary: string;
+        tertiaryContainer: string;
+        onTertiaryContainer: string;
+        background: string;
+        onBackground: string;
+        surface: string;
+        onSurface: string;
+        surfaceVariant: string;
+        onSurfaceVariant: string;
+        outline: string;
+        outlineVariant: string;
+        error: string;
+        onError: string;
+      };
+      dark: {
+        primary: string;
+        onPrimary: string;
+        primaryContainer: string;
+        onPrimaryContainer: string;
+        secondary: string;
+        onSecondary: string;
+        secondaryContainer: string;
+        onSecondaryContainer: string;
+        tertiary: string;
+        onTertiary: string;
+        tertiaryContainer: string;
+        onTertiaryContainer: string;
+        background: string;
+        onBackground: string;
+        surface: string;
+        onSurface: string;
+        surfaceVariant: string;
+        onSurfaceVariant: string;
+        outline: string;
+        outlineVariant: string;
+        error: string;
+        onError: string;
+      };
     };
     refreshMinutes: number;
     backgroundImageAssetId?: string;

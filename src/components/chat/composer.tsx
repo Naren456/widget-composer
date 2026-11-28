@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Image } from "expo-image";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
-import { Alert, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { colors, radius, spacing, typography } from "@/theme/tokens";
 import { hostFromUrl, normalizeUrl } from "@/utils/url";
@@ -172,8 +172,6 @@ export function Composer({ value, onChangeText, attachedUrl, onAttachUrl, attach
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
           multiline
-          // Web textareas default to two rows; Android treats numberOfLines as a fixed height.
-          numberOfLines={Platform.OS === "web" ? 1 : undefined}
           maxLength={MAX_LENGTH}
           placeholder="Describe a widget from a website, GitHub, or your local clock…"
           placeholderTextColor={colors.textSubtle}

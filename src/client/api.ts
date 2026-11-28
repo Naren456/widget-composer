@@ -44,7 +44,7 @@ const failure = (code: string, message: string, details: string[] = []): ApiFail
 
 let accessToken: string | null = null;
 
-type SessionResponse = { accessToken: string; refreshToken: string; userId: string };
+type SessionResponse = { accessToken: string; expiresIn: number; refreshToken: string; userId: string };
 
 function saveRefreshCredentials(baseUrl: string | null, session: SessionResponse): void {
   if (!baseUrl || !homeScreenWidgets) return;
@@ -84,23 +84,57 @@ function asFailure(status: number, body: unknown): ApiFailure {
   return failure(error?.code ?? `HTTP_${status}`, error?.message ?? `The API returned ${status}.`, details);
 }
 
-/** The deployed backend has no auth layer, so skip authentication and use a dummy token. */
 async function authenticate(): Promise<ApiFailure | null> {
-  accessToken = "dev";
+  const stored = loadSession();
+  if (stored) {
+    const refreshed = await send("/v1/auth/refresh", {
+      method: "POST",
+      body: { refreshToken: stored.refreshToken },
+    });
+    if ("error" in refreshed) return refreshed.error!;
+    if (refreshed.response.ok) {
+      const session = refreshed.body as SessionResponse;
+      accessToken = session.accessToken;
+      saveSession({ userId: session.userId, refreshToken: session.refreshToken });
+      saveRefreshCredentials(apiBaseUrl(), session);
+      return null;
+    }
+    if (refreshed.response.status !== 401) return asFailure(refreshed.response.status, refreshed.body);
+    clearSession();
+  }
+
+  const created = await send("/v1/auth/device", { method: "POST" });
+  if ("error" in created) return created.error!;
+  if (!created.response.ok) return asFailure(created.response.status, created.body);
+
+  const session = created.body as SessionResponse;
+  accessToken = session.accessToken;
+  saveSession({ userId: session.userId, refreshToken: session.refreshToken });
+  saveRefreshCredentials(apiBaseUrl(), session);
   return null;
+}
+
+let authenticationRequest: Promise<ApiFailure | null> | null = null;
+
+function ensureAuthenticated(): Promise<ApiFailure | null> {
+  authenticationRequest ??= authenticate().finally(() => {
+    authenticationRequest = null;
+  });
+  return authenticationRequest;
 }
 
 /** Authenticated request. Retries once with a renewed token on 401. Never throws. */
 async function call<T>(path: string, init: { method: string; body?: unknown; timeoutMs?: number }): Promise<ApiResult<T>> {
   for (let attempt = 0; attempt < 2; attempt++) {
     if (!accessToken) {
-      const authError = await authenticate();
+      const authError = await ensureAuthenticated();
       if (authError) return authError;
     }
-    const r = await send(path, { ...init, token: accessToken });
+    const token = accessToken;
+    const r = await send(path, { ...init, token });
     if ("error" in r) return r.error!;
     if (r.response.status === 401 && attempt === 0) {
-      accessToken = null;
+      if (accessToken === token) accessToken = null;
       continue;
     }
     if (!r.response.ok) return asFailure(r.response.status, r.body);
@@ -187,7 +221,7 @@ export function deleteImageAsset(assetId: string): Promise<ApiResult<void>> {
 }
 
 export function generateWidget(prompt: string, widgetId?: string, image?: WidgetReferenceImage): Promise<ApiResult<{ spec: WidgetSpec; generationRunId: string }>> {
-  return call("/api/compose", {
+  return call("/v1/widgets/generate", {
     method: "POST",
     body: { prompt, ...(widgetId ? { widgetId } : {}), ...(image ? { image } : {}) },
     timeoutMs: GENERATE_TIMEOUT_MS,
@@ -255,7 +289,7 @@ export function disconnectConnector(connectorId: string): Promise<ApiResult<void
 
 /** Saves a generated spec as a new widget (version 1). */
 export function saveWidget(spec: WidgetSpec, generationRunId?: string): Promise<ApiResult<SavedWidget>> {
-  return call("/api/widgets", { method: "POST", body: { spec, generationRunId } });
+  return call("/v1/widgets", { method: "POST", body: { spec, generationRunId } });
 }
 
 /** Saves a generated follow-up as a new version of the active widget. */
@@ -264,11 +298,11 @@ export function saveWidgetVersion(widgetId: string, spec: WidgetSpec, generation
 }
 
 export function getWidget(widgetId: string): Promise<ApiResult<SavedWidget>> {
-  return call(`/api/widgets/${widgetId}`, { method: "GET" });
+  return call(`/v1/widgets/${encodeURIComponent(widgetId)}`, { method: "GET" });
 }
 
 export function listWidgets(): Promise<ApiResult<{ widgets: SavedWidget[] }>> {
-  return call("/api/widgets", { method: "GET" });
+  return call("/v1/widgets", { method: "GET" });
 }
 
 export function publishWidgetVersion(widgetId: string, versionId: string): Promise<ApiResult<SavedWidget>> {

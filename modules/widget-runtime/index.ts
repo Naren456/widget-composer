@@ -9,6 +9,7 @@ type WidgetRuntimeModule = {
   deviceId(): string;
   canPin(): boolean;
   save(widgetId: string, payloadJson: string): void;
+  setTransparentBackground?(widgetId: string, enabled: boolean): boolean;
   setBackgroundRefreshCredentials?(apiBaseUrl: string, userId: string, accessToken: string, refreshToken: string): void;
   backgroundRefreshSession?(): { userId: string; refreshToken: string } | null;
   clearBackgroundRefreshCredentials?(): void;
@@ -37,6 +38,7 @@ export const homeScreenWidgets = native && {
   deviceId: () => native.deviceId(),
   canPin: () => native.canPin(),
   save: (payload: WidgetPayload) => native.save(payload.id, JSON.stringify(payload)),
+  setTransparentBackground: (widgetId: string, enabled: boolean) => native.setTransparentBackground?.(widgetId, enabled) ?? false,
   setBackgroundRefreshCredentials: (apiBaseUrl: string, userId: string, accessToken: string, refreshToken: string) =>
     native.setBackgroundRefreshCredentials?.(apiBaseUrl, userId, accessToken, refreshToken),
   backgroundRefreshSession: () => native.backgroundRefreshSession?.() ?? null,

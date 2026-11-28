@@ -9,7 +9,6 @@ type Props = {
   open: boolean;
   onClose: () => void;
   onNewChat: () => void;
-  onOpenImageStudio: () => void;
   onOpenProfile: () => void;
 };
 
@@ -46,13 +45,12 @@ function Row({
 }
 
 /** Slide-in drawer in the ChatGPT pattern: new chat up top, account at the bottom. */
-export function Sidebar({ open, onClose, onNewChat, onOpenImageStudio, onOpenProfile }: Props) {
+export function Sidebar({ open, onClose, onNewChat, onOpenProfile }: Props) {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const drawerWidth = Math.min(width * 0.82, 320);
 
   return (
-    // pointerEvents as a style (not a prop) so react-native-web lets taps through when closed.
     <View
       style={[StyleSheet.absoluteFill, { pointerEvents: open ? "auto" : "none" }]}
       aria-hidden={!open}
@@ -87,13 +85,6 @@ export function Sidebar({ open, onClose, onNewChat, onOpenImageStudio, onOpenPro
           label="New chat"
           onPress={onNewChat}
         />
-        {/* <Row
-          icon={{ ios: "sparkles", android: "auto_awesome", web: "auto_awesome" }}
-          label="Image studio"
-          meta="Generate widget artwork"
-          onPress={onOpenImageStudio}
-        /> */}
-
         <View style={styles.spacer} />
 
         <Pressable

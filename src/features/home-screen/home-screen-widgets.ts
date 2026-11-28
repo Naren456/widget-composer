@@ -8,7 +8,7 @@ import {
   widgetData,
   type WidgetDataMap,
   type WidgetSpec,
-} from "@/services/widget-api";
+} from "@/client/api";
 
 /**
  * Puts generated widgets on the Android home screen (native module
@@ -23,12 +23,17 @@ export type PlaceOutcome =
   | { kind: "unsupported" }
   | { kind: "failed"; message: string };
 
+export function setWidgetTransparentBackground(widgetId: string, enabled: boolean): boolean {
+  return homeScreenWidgets?.setTransparentBackground?.(widgetId, enabled) ?? false;
+}
+
 /** Saves the spec on the server, stores it with data for the widget, and asks the launcher to add it. */
 export async function addToHomeScreen(
   spec: WidgetSpec,
   generationRunId?: string,
   preview?: { data: WidgetDataMap | null; sample: boolean },
   widgetId?: string,
+  transparentBackground = false,
 ): Promise<PlaceOutcome> {
   const saved = widgetId ? await getWidget(widgetId) : await saveWidget(spec, generationRunId);
   if (!saved.ok) return { kind: "failed", message: saved.message };
@@ -55,6 +60,7 @@ export async function addToHomeScreen(
   };
 
   try {
+    homeScreenWidgets.setTransparentBackground?.(saved.data.id, transparentBackground);
     homeScreenWidgets.save(payload);
     return homeScreenWidgets.requestPin(saved.data.id) ? { kind: "prompted" } : { kind: "manual" };
   } catch (error) {
@@ -138,9 +144,11 @@ export function syncPlacedWidget(
   spec: WidgetSpec,
   data: WidgetDataMap,
   sample: boolean,
+  transparentBackground?: boolean,
 ): boolean {
   if (!homeScreenWidgets || !homeScreenWidgets.placedWidgetIds().includes(widgetId)) return false;
   try {
+    if (transparentBackground !== undefined) homeScreenWidgets.setTransparentBackground?.(widgetId, transparentBackground);
     homeScreenWidgets.save({ id: widgetId, spec, data, sample, updatedAt: new Date().toISOString() });
     return true;
   } catch {
