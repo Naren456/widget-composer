@@ -2,7 +2,10 @@
   "expo": {
     "name": "Widget Composer",
     "slug": "web2widgets",
-    "platforms": ["ios", "android"],
+    "platforms": [
+      "ios",
+      "android"
+    ],
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/app-icon/icon.png",
@@ -43,7 +46,9 @@
       ],
       "expo-image",
       "expo-status-bar",
-      "expo-web-browser"
+      "expo-web-browser",
+      "expo-secure-store",
+      "expo-apple-authentication"
     ],
     "experiments": {
       "typedRoutes": true,
@@ -51,6 +56,7 @@
     },
     "ios": {
       "bundleIdentifier": "com.narendra78.web2widgets",
+      "usesAppleSignIn": true,
       "icon": {
         "light": "./assets/app-icon/ios-light.png",
         "dark": "./assets/app-icon/ios-dark.png",

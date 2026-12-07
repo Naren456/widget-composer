@@ -23,8 +23,16 @@ export type PlaceOutcome =
   | { kind: "unsupported" }
   | { kind: "failed"; message: string };
 
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : "The Android widget runtime failed.";
+}
+
 export function setWidgetTransparentBackground(widgetId: string, enabled: boolean): boolean {
-  return homeScreenWidgets?.setTransparentBackground?.(widgetId, enabled) ?? false;
+  try {
+    return homeScreenWidgets?.setTransparentBackground?.(widgetId, enabled) ?? false;
+  } catch {
+    return false;
+  }
 }
 
 /** Saves the spec on the server, stores it with data for the widget, and asks the launcher to add it. */
@@ -102,37 +110,47 @@ export async function syncWidgetPlacements(): Promise<string[]> {
 
 export async function refreshPlacedWidgets(options: { widgetId?: string; force?: boolean } = {}): Promise<RefreshPlacedWidgetsResult> {
   if (!homeScreenWidgets) return { updated: 0, failures: ["Home-screen widget refresh is unavailable on this device."] };
-  const failures = await syncWidgetPlacements();
-  const placedIds = homeScreenWidgets.placedWidgetIds();
+  let failures: string[];
+  let placedIds: string[];
+  try {
+    failures = await syncWidgetPlacements();
+    placedIds = homeScreenWidgets.placedWidgetIds();
+  } catch (error) {
+    return { updated: 0, failures: [errorMessage(error)] };
+  }
   const targetIds = options.widgetId ? placedIds.filter((id) => id === options.widgetId) : placedIds;
   let updated = 0;
   if (options.widgetId && targetIds.length === 0) failures.push("That widget is no longer placed on the home screen.");
   for (const id of targetIds) {
-    const widget = await getWidget(id);
-    const spec = widget.ok ? widget.data.latestVersion?.spec : undefined;
-    if (!spec) {
-      failures.push(widget.ok ? "The widget has no saved version to refresh." : widget.message);
-      continue;
-    }
-
-    const live = await widgetData(id, { refresh: options.force });
-    if (live.ok && live.data.data) {
-      homeScreenWidgets.save({ id, spec, data: live.data.data, sample: false, updatedAt: new Date().toISOString() });
-      updated += 1;
-      if (live.data.lastError) failures.push(live.data.lastError);
-      continue;
-    }
-    // Not connected yet: show sample data, flagged as such, rather than nothing.
-    if (!live.ok && live.code === "CONNECTOR_REQUIRED") {
-      const preview = await previewData(spec);
-      if (preview.ok) {
-        homeScreenWidgets.save({ id, spec, data: preview.data.data, sample: preview.data.sample, updatedAt: new Date().toISOString() });
-        updated += 1;
-      } else {
-        failures.push(preview.message);
+    try {
+      const widget = await getWidget(id);
+      const spec = widget.ok ? widget.data.latestVersion?.spec : undefined;
+      if (!spec) {
+        failures.push(widget.ok ? "The widget has no saved version to refresh." : widget.message);
+        continue;
       }
-    } else if (!live.ok) {
-      failures.push(live.message);
+
+      const live = await widgetData(id, { refresh: options.force });
+      if (live.ok && live.data.data) {
+        homeScreenWidgets.save({ id, spec, data: live.data.data, sample: false, updatedAt: new Date().toISOString() });
+        updated += 1;
+        if (live.data.lastError) failures.push(live.data.lastError);
+        continue;
+      }
+      // Not connected yet: show sample data, flagged as such, rather than nothing.
+      if (!live.ok && live.code === "CONNECTOR_REQUIRED") {
+        const preview = await previewData(spec);
+        if (preview.ok) {
+          homeScreenWidgets.save({ id, spec, data: preview.data.data, sample: preview.data.sample, updatedAt: new Date().toISOString() });
+          updated += 1;
+        } else {
+          failures.push(preview.message);
+        }
+      } else if (!live.ok) {
+        failures.push(live.message);
+      }
+    } catch (error) {
+      failures.push(errorMessage(error));
     }
   }
   return { updated, failures };

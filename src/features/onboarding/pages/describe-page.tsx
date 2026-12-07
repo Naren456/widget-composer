@@ -9,6 +9,7 @@ import { Heading, Sparkle } from "./shared";
 import { styles } from "./styles";
 
 export function DescribePage({ width }: PageProps) {
+  
   const previewWidth = Math.min(width * 0.62, 230);
 
   return (
