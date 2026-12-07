@@ -45,3 +45,14 @@ example
 
 # Expo Simulators session config (secret token)
 .env.eas-simulator
+
+# IDE state and local machine metadata
+.idea/
+.vscode/*.local.json
+
+# Native build outputs and Gradle caches
+**/.gradle/
+**/build/
+
+# Local Android debug signing key
+android/app/debug.keystore
