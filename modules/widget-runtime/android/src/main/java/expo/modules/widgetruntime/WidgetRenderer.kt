@@ -75,7 +75,7 @@ internal class WidgetRenderer(
     root.addView(R.id.wr_content, node(spec.getJSONObject("root"), inRow = false, transparentRoot = transparentCanvas))
     if (sample) {
       root.addView(R.id.wr_content, spacer(6, inRow = false))
-      root.addView(R.id.wr_content, text("Sample data · connect GitHub in the app", "caption"))
+      root.addView(R.id.wr_content, text("Sample data · connect a source in the app", "caption"))
     }
     root.setOnClickPendingIntent(R.id.wr_root, openApp())
     return root
