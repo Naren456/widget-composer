@@ -12,23 +12,25 @@ import {
   type WidgetSpec,
 } from "@/client/api";
 
-const QUERY_LABELS: Record<string, string> = {
-  assigned_issues: "issues assigned to you",
-  open_pull_requests: "your open pull requests",
-  review_requests: "pull requests waiting for your review",
-};
-
 /** Turns backend errors into a useful assistant response. */
 function generationError(result: Extract<Awaited<ReturnType<typeof generateWidget>>, { ok: false }>): string {
   if (result.code === "LLM_UNAVAILABLE") return "Widget generation isn't set up on the server yet (no AI key).";
   return [result.message, ...result.details].join("\n");
 }
 
+function humanizeIdentifier(value: string): string {
+  return value
+    .split("_")
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
+}
+
 function generatedReply(spec: WidgetSpec, updated: boolean): string {
-  const sources = spec.dataSources.map((source) => source.connector === "github"
-    ? `${QUERY_LABELS[source.query] ?? source.query} from GitHub`
-    : new URL(source.url).hostname,
-  );
+  const sources = spec.dataSources.map((source) => {
+    if ("url" in source) return new URL(source.url).hostname;
+    return `${humanizeIdentifier(source.query)} from ${humanizeIdentifier(source.connector)}`;
+  });
   const summary = updated ? "Updated the same widget." : `Here's a preview of "${spec.name}".`;
   return `${summary}${sources.length ? ` It uses ${sources.join(" and ")}.` : ""}`;
 }
