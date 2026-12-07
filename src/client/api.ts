@@ -1,4 +1,4 @@
-import Constants from "expo-constants";
+import { runtimeConfig } from "@/config/runtime";
 
 import { clearSession, loadSession, saveSession } from "@/features/session/session-store";
 import { homeScreenWidgets } from "../../modules/widget-runtime";
@@ -6,29 +6,9 @@ import type { WidgetSpec } from "./widget-contract.generated";
 
 export type { WidgetAction, WidgetNode, WidgetPalette, WidgetSpec } from "./widget-contract.generated";
 
-/**
- * Client for the WidgetComposer API (the Express backend in
- * `~/Documents/widget-composer-backend/apps/api`).
- *
- * Base URL: `EXPO_PUBLIC_API_URL` when set — required for release builds. In
- * development it falls back to the machine running the Expo dev server, port 3000, so a
- * phone on the same network (or over `adb reverse`) reaches the backend.
- *
- * Auth: the deployed backend has no auth layer, so calls are made without a real token.
- */
+/** Client for the WidgetComposer API. Configure its base URL through EXPO_PUBLIC_API_URL. */
 
-const TIMEOUT_MS = 20_000;
-/** Generation runs a model and can repair its output, so it gets far longer. */
-const GENERATE_TIMEOUT_MS = 180_000;
-const DEV_API_PORT = 3000;
-
-export function apiBaseUrl(): string | null {
-  const configured = process.env.EXPO_PUBLIC_API_URL;
-  if (configured) return configured.replace(/\/+$/, "");
-  if (!__DEV__) return null;
-  const host = Constants.expoConfig?.hostUri?.split(":")[0];
-  return host ? `http://${host}:${DEV_API_PORT}` : null;
-}
+export const apiBaseUrl = (): string | null => runtimeConfig.apiBaseUrl;
 
 export type ApiFailure = {
   ok: false;
@@ -62,7 +42,7 @@ async function send(path: string, init: { method: string; body?: unknown; token?
         ...(init.token ? { Authorization: `Bearer ${init.token}` } : {}),
       },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
-      signal: AbortSignal.timeout(init.timeoutMs ?? TIMEOUT_MS),
+      signal: AbortSignal.timeout(init.timeoutMs ?? runtimeConfig.apiRequestTimeoutMs),
     });
     const body = await response.json().catch(() => null);
     return { response, body };
@@ -204,7 +184,7 @@ export function generateImageAsset(input: ImageGenerationRequest): Promise<ApiRe
   return call("/v1/image-generation/generate", {
     method: "POST",
     body: input,
-    timeoutMs: GENERATE_TIMEOUT_MS,
+    timeoutMs: runtimeConfig.apiGenerationTimeoutMs,
   });
 }
 
@@ -224,7 +204,7 @@ export function generateWidget(prompt: string, widgetId?: string, image?: Widget
   return call("/v1/widgets/generate", {
     method: "POST",
     body: { prompt, ...(widgetId ? { widgetId } : {}), ...(image ? { image } : {}) },
-    timeoutMs: GENERATE_TIMEOUT_MS,
+    timeoutMs: runtimeConfig.apiGenerationTimeoutMs,
   });
 }
 
@@ -232,7 +212,7 @@ export type DesignReview = { score: number; summary: string; strengths: string[]
 
 /** AI review of a structurally valid widget spec for glanceability, fit, and readability. */
 export function validateWidgetDesign(spec: WidgetSpec): Promise<ApiResult<{ valid: true; review: DesignReview }>> {
-  return call("/v1/widgets/validate-design", { method: "POST", body: { spec }, timeoutMs: GENERATE_TIMEOUT_MS });
+  return call("/v1/widgets/validate-design", { method: "POST", body: { spec }, timeoutMs: runtimeConfig.apiGenerationTimeoutMs });
 }
 
 export type WidgetComponent = { type: string; description: string; properties: string[] };
