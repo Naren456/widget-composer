@@ -26,12 +26,14 @@
 
 ```bash
 npm ci
-cp .env.example .env   # set EXPO_PUBLIC_API_URL to the API base URL
+cp .env.example .env   # set EXPO_PUBLIC_API_URL to your reachable backend URL
 npm start              # start Expo dev server
 npm run android        # build & run on Android
 ```
 
 > iOS runs the app shell only (no home-screen widget extension yet).
+
+The app does not guess the backend host or port. Set `EXPO_PUBLIC_API_URL` in `.env` before starting Expo. For a physical device, use an address the phone can reach; for release builds, configure the repository Actions variable with the deployed HTTPS API URL. Optional request timeout overrides are documented in `.env.example`.
 
 ## Project layout
 
@@ -39,6 +41,7 @@ npm run android        # build & run on Android
 src/
   app/              Routes (Expo Router)
   client/           API client
+  config/           Runtime environment configuration
   components/       UI components
   features/         Feature code (chat, home-screen, onboarding)
   hooks/            Shared hooks
