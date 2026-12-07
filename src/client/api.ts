@@ -294,7 +294,7 @@ export function previewData(spec: WidgetSpec): Promise<ApiResult<{ data: WidgetD
   return call("/v1/widgets/preview-data", { method: "POST", body: { spec } });
 }
 
-/** Cached data for a saved widget; fails with CONNECTOR_REQUIRED until GitHub is connected. */
+/** Cached data for a saved widget; may return CONNECTOR_REQUIRED when a required data source is not connected. */
 export function widgetData(widgetId: string, options: { refresh?: boolean } = {}): Promise<ApiResult<{ data: WidgetDataMap | null; lastError: string | null }>> {
   const query = options.refresh ? "?refresh=true" : "";
   return call(`/v1/widgets/${widgetId}/data${query}`, { method: "GET" });
