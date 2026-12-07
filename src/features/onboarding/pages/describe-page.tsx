@@ -1,7 +1,7 @@
 import { SymbolView } from "expo-symbols";
 import { Text, View } from "react-native";
 
-import { ClockWidget } from "@/components/widget-preview/previews";
+import { ClockWidget } from "@/features/widgets/components/preview/previews";
 import { colors } from "@/theme/tokens";
 
 import type { PageProps } from "./page-types";

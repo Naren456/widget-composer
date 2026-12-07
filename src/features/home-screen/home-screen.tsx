@@ -12,11 +12,11 @@ import {
   View,
 } from "react-native";
 
-import { Composer } from "@/components/chat/composer";
-import { MessageList } from "@/components/chat/message-list";
-import { Sidebar } from "@/components/chat/sidebar";
+import { Composer } from "@/features/chat/components/composer";
+import { MessageList } from "@/features/chat/components/message-list";
+import { Sidebar } from "@/features/chat/components/sidebar";
 import { Screen } from "@/components/ui/screen";
-import { refreshPlacedWidgets } from "@/features/home-screen/home-screen-widgets";
+import { refreshPlacedWidgets } from "@/features/widgets/home-screen-widgets";
 import { styles } from "@/features/home-screen/home-screen-styles";
 import { useHomeConversation } from "@/features/home-screen/use-home-conversation";
 import { colors, spacing } from "@/theme/tokens";

@@ -40,13 +40,18 @@ The app does not guess the backend host or port. Set `EXPO_PUBLIC_API_URL` in `.
 ```
 src/
   app/              Routes (Expo Router)
-  client/           API client
+  components/ui/    Shared UI primitives
+  client/           API client and generated contract
   config/           Runtime environment configuration
-  components/       UI components
-  features/         Feature code (chat, home-screen, onboarding)
-  hooks/            Shared hooks
-  theme/            Themes
-  utils/            Helpers
+  features/
+    chat/           Composer, messages, prompt parsing and presets
+    home-screen/    Main screen and conversation orchestration
+    widgets/        Preview, controls and home-screen widget operations
+    onboarding/     Onboarding flow and pages
+    session/        Local session persistence
+  hooks/            Shared React hooks
+  theme/            Design tokens and widget themes
+  utils/            Shared helpers
 modules/
   widget-runtime/   Kotlin widget module (Jetpack Glance)
 ```

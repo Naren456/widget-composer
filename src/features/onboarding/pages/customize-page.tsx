@@ -5,9 +5,9 @@ import {
   WidgetColorSelector,
   WidgetSizeSelector,
   WidgetStyleSelector,
-} from "@/components/forms/widget-controls";
-import { ClockWidget } from "@/components/widget-preview/previews";
-import { useWidgetAppearance } from "@/hooks/use-widget-appearance";
+} from "@/features/widgets/components/widget-controls";
+import { ClockWidget } from "@/features/widgets/components/preview/previews";
+import { useWidgetAppearance } from "@/features/widgets/hooks/use-widget-appearance";
 
 import type { PageProps } from "./page-types";
 import { Heading, Sparkle } from "./shared";

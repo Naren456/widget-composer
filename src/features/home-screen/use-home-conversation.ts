@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { PermissionsAndroid, Platform } from "react-native";
 
 import { messageId, parseRequest, type ChatMessage } from "@/features/chat/compose";
-import { addToHomeScreen, setWidgetTransparentBackground, syncPlacedWidget } from "@/features/home-screen/home-screen-widgets";
+import { addToHomeScreen, setWidgetTransparentBackground, syncPlacedWidget } from "@/features/widgets/home-screen-widgets";
 import {
   generateWidget,
   previewData,

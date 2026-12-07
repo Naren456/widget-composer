@@ -7,7 +7,7 @@ import {
   MountainWidget,
   QuoteWidget,
   TaskWidget,
-} from "@/components/widget-preview/previews";
+} from "@/features/widgets/components/preview/previews";
 
 import type { PageProps } from "./page-types";
 import { Heading } from "./shared";

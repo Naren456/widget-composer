@@ -1,5 +1,5 @@
 import { normalizeUrl } from "@/utils/url";
-import type { PlaceOutcome } from "@/features/home-screen/home-screen-widgets";
+import type { PlaceOutcome } from "@/features/widgets/home-screen-widgets";
 import type { DesignReview, WidgetDataMap, WidgetSpec } from "@/client/api";
 
 export type ChatMessage =

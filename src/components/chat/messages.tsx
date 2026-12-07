@@ -6,9 +6,9 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-nati
 
 import { colors, radius, spacing, typography } from "@/theme/tokens";
 import { hostFromUrl } from "@/utils/url";
-import { SpecPreview } from "@/components/widget-preview/spec-preview";
+import { SpecPreview } from "@/features/widgets/components/preview/spec-preview";
 import type { DesignReview, WidgetDataMap, WidgetSpec } from "@/client/api";
-import type { PlaceOutcome } from "@/features/home-screen/home-screen-widgets";
+import type { PlaceOutcome } from "@/features/widgets/home-screen-widgets";
 
 export const UserMessage = memo(function UserMessage({ text, url, imageUri }: { text: string; url: string | null; imageUri?: string | null }) {
   return (
