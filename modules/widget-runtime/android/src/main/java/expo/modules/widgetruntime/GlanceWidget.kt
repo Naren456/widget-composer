@@ -130,14 +130,17 @@ internal class ComposerGlanceWidget : GlanceAppWidget() {
         } else if (invalidSchemaVersion) {
           Text("Update WidgetComposer to view this widget", style = textStyle(palette.muted, 13, FontWeight.Normal, palette.fontFamily))
         } else {
+          val root = spec.optJSONObject("root")
+          val widgetName = spec.optString("name", "Widget")
+          val showHeaderTitle = !veryCompact && !hasLeadingTitle(root, widgetName)
           Column(modifier = GlanceModifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-              if (!veryCompact) {
+              if (showHeaderTitle) {
                 Box(
                   modifier = GlanceModifier.width(4.dp).height(16.dp).background(palette.accent).cornerRadius(2.dp),
                 ) {}
                 Spacer(GlanceModifier.width(8.dp))
-                Text(spec.optString("name", "Widget"), style = textStyle(palette.text, 14, FontWeight.Medium, palette.fontFamily), maxLines = 1)
+                Text(widgetName, style = textStyle(palette.text, 14, FontWeight.Medium, palette.fontFamily), maxLines = 1)
                 Spacer(GlanceModifier.width(10.dp))
               }
               Image(
@@ -149,8 +152,9 @@ internal class ComposerGlanceWidget : GlanceAppWidget() {
                   .padding(if (compact) 7.dp else 9.dp),
               )
             }
-            Spacer(GlanceModifier.height(if (compact) 4.dp else 8.dp))
-            val root = spec.optJSONObject("root")
+            if (showHeaderTitle || !veryCompact) {
+              Spacer(GlanceModifier.height(if (compact) 4.dp else 8.dp))
+            }
             if (root != null) {
               WidgetNodeView(root, renderData, images, palette, context, homeIntent, widgetId.orEmpty(), compact, transparentCanvas)
             }
@@ -193,7 +197,27 @@ internal class ComposerGlanceWidget : GlanceAppWidget() {
     android.appwidget.AppWidgetManager.getInstance(context).updateAppWidget(appWidgetId, fallback)
   }
 
-  private fun decodeImages(root: JSONObject?, data: JSONObject?, backgroundAssetId: String? = null): Map<String, Bitmap> {
+  /**
+ * Avoid rendering the widget name twice when the generated content already starts
+ * with that same heading (common for website-derived cards and dashboards).
+ * Only inspect the leading portion of the tree so a later body mention does not
+ * suppress the outer widget identity.
+ */
+private fun hasLeadingTitle(node: JSONObject?, title: String, depth: Int = 0): Boolean {
+  if (node == null || title.isBlank() || depth > 3) return false
+  if (node.optString("type") == "text" &&
+    node.optString("text").trim().equals(title.trim(), ignoreCase = true)
+  ) return true
+
+  val children = node.optJSONArray("children") ?: return false
+  val limit = minOf(children.length(), 4)
+  for (index in 0 until limit) {
+    if (hasLeadingTitle(children.optJSONObject(index), title, depth + 1)) return true
+  }
+  return false
+}
+
+private fun decodeImages(root: JSONObject?, data: JSONObject?, backgroundAssetId: String? = null): Map<String, Bitmap> {
     val bindings = linkedSetOf<String>()
     collectImageBindings(root, bindings)
     backgroundAssetId?.let { bindings.add("asset_$it") }
