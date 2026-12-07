@@ -1,7 +1,7 @@
 import { Image } from "expo-image";
 import { StyleSheet, Text, View } from "react-native";
 
-import { AssistantMessage, GeneratedWidgetMessage, PendingMessage, UserMessage } from "@/components/chat/messages";
+import { AssistantMessage, GeneratedWidgetMessage, PendingMessage, UserMessage } from "@/features/chat/components/messages";
 import type { ChatMessage } from "@/features/chat/compose";
 import { colors, spacing, typography } from "@/theme/tokens";
 
