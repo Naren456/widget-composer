@@ -1,9 +1,20 @@
 expo.modules.widgetruntime
+drawable wr_badge_danger
+drawable wr_badge_info
+drawable wr_badge_neutral
+drawable wr_badge_success
+drawable wr_badge_warning
 drawable wr_bg_dark
 drawable wr_bg_light
 drawable wr_button_bg
 drawable wr_refresh
+drawable wr_shape_circle
+drawable wr_shape_line
+drawable wr_shape_pill
+drawable wr_shape_rounded
+drawable wr_shape_square
 id wr_background
+id wr_badge
 id wr_button
 id wr_clock_date
 id wr_clock_time
@@ -22,9 +33,11 @@ id wr_progress_label
 id wr_progress_track
 id wr_refresh
 id wr_root
+id wr_shape
 id wr_streak_cell
 id wr_text
 layout widget_runtime_root
+layout wr_badge
 layout wr_button
 layout wr_clock
 layout wr_clock_monospace
@@ -38,6 +51,7 @@ layout wr_metric
 layout wr_progress
 layout wr_refresh
 layout wr_row
+layout wr_shape
 layout wr_spacer_16
 layout wr_spacer_32
 layout wr_spacer_4
