@@ -235,6 +235,7 @@ export default function Home() {
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
         onNewChat={newChat}
+        onOpenTemplates={() => fromDrawer(() => router.push("/templates"))}
         onOpenProfile={() => fromDrawer(() => router.push("/profile"))}
       />
     </Screen>
