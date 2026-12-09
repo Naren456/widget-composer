@@ -257,7 +257,7 @@ internal object WidgetSpecValidator {
       val linkLocal = first == 0xfe && (second and 0xc0) == 0x80
       val multicast = first == 0xff
       val ipv4Mapped = bytes.take(10).all { it.toInt() == 0 } &&
-        bytes[10].toInt() == 0 && bytes[11].toInt() == 0xff
+        bytes[10].toInt() == 0 && (bytes[11].toInt() and 0xff) == 0xff
       if (ipv4Mapped) {
         return isPrivateAddress(bytes.drop(12).joinToString(".") { (it.toInt() and 0xff).toString() })
       }
