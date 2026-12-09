@@ -1,6 +1,10 @@
 package expo.modules.widgetruntime
 
 import android.content.Context
+import android.content.SharedPreferences
+import android.util.Log
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -15,9 +19,35 @@ import java.util.UUID
  * A payload is `{ id, spec, data, sample, updatedAt }`: the WidgetSpec from the API
  * and the data last fetched for it. WorkManager uses app-private credentials to refresh
  * this cached data without opening the app; the widget renderer itself remains local.
+ *
+ * Refresh credentials live in a Keystore-encrypted preferences file (falling back to the
+ * private file only when the Keystore is unavailable) and are migrated from the older
+ * plaintext keys on first read.
  */
 internal class WidgetStore(context: Context) {
-  private val prefs = context.applicationContext.getSharedPreferences("widget_runtime", Context.MODE_PRIVATE)
+  private val appContext = context.applicationContext
+  private val prefs = appContext.getSharedPreferences("widget_runtime", Context.MODE_PRIVATE)
+
+  private data class CredentialPrefs(val prefs: SharedPreferences, val encrypted: Boolean)
+
+  private val credentials: CredentialPrefs by lazy {
+    runCatching {
+      val masterKey = MasterKey.Builder(appContext).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
+      CredentialPrefs(
+        EncryptedSharedPreferences.create(
+          appContext,
+          CREDENTIALS_FILE,
+          masterKey,
+          EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+          EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+        ),
+        true,
+      )
+    }.getOrElse { error ->
+      Log.w(ComposerWidgetProvider.TAG, "Keystore-backed credential storage unavailable; using private preferences.", error)
+      CredentialPrefs(prefs, false)
+    }
+  }
 
   data class BackgroundRefreshCredentials(
     val apiBaseUrl: String,
@@ -39,9 +69,17 @@ internal class WidgetStore(context: Context) {
   fun hasTransparentBackground(widgetId: String): Boolean =
     prefs.getBoolean(TRANSPARENT_BACKGROUND + widgetId, false)
 
+  private fun readCredentials(source: SharedPreferences): BackgroundRefreshCredentials? {
+    val apiBaseUrl = source.getString(API_BASE_URL, null)?.takeIf(String::isNotBlank) ?: return null
+    val userId = source.getString(USER_ID, null)?.takeIf(String::isNotBlank) ?: return null
+    val accessToken = source.getString(ACCESS_TOKEN, null)?.takeIf(String::isNotBlank) ?: return null
+    val refreshToken = source.getString(REFRESH_TOKEN, null)?.takeIf(String::isNotBlank) ?: return null
+    return BackgroundRefreshCredentials(apiBaseUrl, userId, accessToken, refreshToken)
+  }
+
   fun saveBackgroundRefreshCredentials(apiBaseUrl: String, userId: String, accessToken: String, refreshToken: String) {
     check(
-      prefs.edit()
+      credentials.prefs.edit()
         .putString(API_BASE_URL, apiBaseUrl.trimEnd('/'))
         .putString(USER_ID, userId)
         .putString(ACCESS_TOKEN, accessToken)
@@ -51,39 +89,61 @@ internal class WidgetStore(context: Context) {
   }
 
   fun backgroundRefreshCredentials(): BackgroundRefreshCredentials? {
-    val apiBaseUrl = prefs.getString(API_BASE_URL, null)?.takeIf(String::isNotBlank) ?: return null
-    val userId = prefs.getString(USER_ID, null)?.takeIf(String::isNotBlank) ?: return null
-    val accessToken = prefs.getString(ACCESS_TOKEN, null)?.takeIf(String::isNotBlank) ?: return null
-    val refreshToken = prefs.getString(REFRESH_TOKEN, null)?.takeIf(String::isNotBlank) ?: return null
-    return BackgroundRefreshCredentials(apiBaseUrl, userId, accessToken, refreshToken)
+    readCredentials(credentials.prefs)?.let { return it }
+    if (!credentials.encrypted) return null
+    val legacy = readCredentials(prefs) ?: return null
+    val migrated = runCatching {
+      saveBackgroundRefreshCredentials(legacy.apiBaseUrl, legacy.userId, legacy.accessToken, legacy.refreshToken)
+    }.isSuccess
+    if (migrated) {
+      prefs.edit()
+        .remove(API_BASE_URL)
+        .remove(USER_ID)
+        .remove(ACCESS_TOKEN)
+        .remove(REFRESH_TOKEN)
+        .apply()
+    }
+    return legacy
   }
 
   fun backgroundRefreshSession(): BackgroundRefreshCredentials? {
-    val userId = prefs.getString(USER_ID, null)?.takeIf(String::isNotBlank) ?: return null
-    val refreshToken = prefs.getString(REFRESH_TOKEN, null)?.takeIf(String::isNotBlank) ?: return null
+    fun value(key: String): String? {
+      val primary = credentials.prefs.getString(key, null)?.takeIf(String::isNotBlank)
+      if (primary != null) return primary
+      return if (credentials.encrypted) prefs.getString(key, null)?.takeIf(String::isNotBlank) else null
+    }
+    val userId = value(USER_ID) ?: return null
+    val refreshToken = value(REFRESH_TOKEN) ?: return null
     return BackgroundRefreshCredentials(
-      prefs.getString(API_BASE_URL, "").orEmpty(),
+      value(API_BASE_URL).orEmpty(),
       userId,
-      prefs.getString(ACCESS_TOKEN, "").orEmpty(),
+      value(ACCESS_TOKEN).orEmpty(),
       refreshToken,
     )
   }
 
   fun updateBackgroundRefreshTokens(accessToken: String, refreshToken: String) {
     check(
-      prefs.edit().putString(ACCESS_TOKEN, accessToken).putString(REFRESH_TOKEN, refreshToken).commit(),
+      credentials.prefs.edit().putString(ACCESS_TOKEN, accessToken).putString(REFRESH_TOKEN, refreshToken).commit(),
     ) { "Could not persist refreshed API credentials." }
   }
 
   fun clearBackgroundRefreshCredentials() {
-    check(
+    credentials.prefs.edit()
+      .remove(API_BASE_URL)
+      .remove(USER_ID)
+      .remove(ACCESS_TOKEN)
+      .remove(REFRESH_TOKEN)
+      .commit()
+    // Also drop any pre-migration plaintext copy.
+    if (credentials.encrypted) {
       prefs.edit()
         .remove(API_BASE_URL)
         .remove(USER_ID)
         .remove(ACCESS_TOKEN)
         .remove(REFRESH_TOKEN)
-        .commit(),
-    ) { "Could not clear background refresh credentials." }
+        .apply()
+    }
   }
 
   fun updateWidgetData(widgetId: String, data: JSONObject) {
@@ -186,7 +246,7 @@ internal class WidgetStore(context: Context) {
           "widgetId" to widgetId,
           "deviceId" to deviceId(),
           "platformWidgetId" to appWidgetId,
-          "renderer" to "android-remoteviews-v1",
+          "renderer" to "android-glance-v1",
         )
       }
     }
@@ -195,6 +255,7 @@ internal class WidgetStore(context: Context) {
     boundWidget(appWidgetId) ?: latestId()?.also { bind(appWidgetId, it) }
 
   private companion object {
+    const val CREDENTIALS_FILE = "widget_runtime_credentials"
     const val API_BASE_URL = "background_api_base_url"
     const val USER_ID = "background_user_id"
     const val ACCESS_TOKEN = "background_access_token"

@@ -14,7 +14,8 @@ export type { WidgetAction, WidgetNode, WidgetPalette, WidgetSpec } from "./widg
  * development it falls back to the machine running the Expo dev server, port 3000, so a
  * phone on the same network (or over `adb reverse`) reaches the backend.
  *
- * Auth: the deployed backend has no auth layer, so calls are made without a real token.
+ * Auth: the app creates one anonymous device account per install and sends its
+ * short-lived access token with every call; the refresh token is persisted on device.
  */
 
 const TIMEOUT_MS = 20_000;
@@ -51,9 +52,15 @@ function saveRefreshCredentials(baseUrl: string | null, session: SessionResponse
   homeScreenWidgets.setBackgroundRefreshCredentials(baseUrl, session.userId, session.accessToken, session.refreshToken);
 }
 
-async function send(path: string, init: { method: string; body?: unknown; token?: string | null; timeoutMs?: number }) {
+type SendResponse = { response: Response; body: unknown } | { error: ApiFailure };
+
+async function send(path: string, init: { method: string; body?: unknown; token?: string | null; timeoutMs?: number }): Promise<SendResponse> {
   const base = apiBaseUrl();
   if (!base) return { error: failure("UNCONFIGURED", "The WidgetComposer API address isn't set (EXPO_PUBLIC_API_URL).") };
+  // AbortSignal.timeout is not available on every JS runtime the app ships to, so
+  // drive the abort from a timer and treat any abort here as a timeout.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), init.timeoutMs ?? TIMEOUT_MS);
   try {
     const response = await fetch(`${base}${path}`, {
       method: init.method,
@@ -62,56 +69,93 @@ async function send(path: string, init: { method: string; body?: unknown; token?
         ...(init.token ? { Authorization: `Bearer ${init.token}` } : {}),
       },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
-      signal: AbortSignal.timeout(init.timeoutMs ?? TIMEOUT_MS),
+      signal: controller.signal,
     });
     const body = await response.json().catch(() => null);
     return { response, body };
-  } catch (error) {
-    if (error instanceof Error && error.name === "TimeoutError") {
+  } catch {
+    if (controller.signal.aborted) {
       return { error: failure("API_TIMEOUT", `The WidgetComposer API at ${base} didn't respond in time. Check that the backend is running.`) };
     }
     return { error: failure("UNREACHABLE", `Couldn't reach the WidgetComposer API at ${base}. Make sure the backend is running and this device is on the same Wi-Fi network.`) };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
 function asFailure(status: number, body: unknown): ApiFailure {
-  const error = (body as { error?: { code?: string; message?: string; details?: unknown } } | null)?.error;
-  const details = Array.isArray(error?.details)
-    ? error.details.map((d: { path?: string; field?: string; message?: string }) =>
-        [d.path ?? d.field, d.message].filter(Boolean).join(": "),
-      )
-    : [];
-  return failure(error?.code ?? `HTTP_${status}`, error?.message ?? `The API returned ${status}.`, details);
+  const error = (body as { error?: { code?: unknown; message?: unknown; details?: unknown } } | null)?.error;
+  const rawDetails = Array.isArray(error?.details) ? error.details : [];
+  const details = rawDetails
+    .map((detail) => {
+      if (typeof detail === "string") return detail;
+      if (typeof detail !== "object" || detail === null) return "";
+      const entry = detail as { path?: unknown; field?: unknown; message?: unknown };
+      const location = typeof entry.path === "string" ? entry.path : typeof entry.field === "string" ? entry.field : undefined;
+      const message = typeof entry.message === "string" ? entry.message : undefined;
+      return [location, message].filter(Boolean).join(": ");
+    })
+    .filter(Boolean);
+  const code = typeof error?.code === "string" ? error.code : `HTTP_${status}`;
+  const message = typeof error?.message === "string" ? error.message : `The API returned ${status}.`;
+  return failure(code, message, details);
+}
+
+/** Rejects malformed auth responses instead of persisting undefined credentials. */
+function readSession(body: unknown): SessionResponse | null {
+  if (typeof body !== "object" || body === null) return null;
+  const candidate = body as Record<string, unknown>;
+  const { accessToken, refreshToken, userId } = candidate;
+  if (typeof accessToken !== "string" || !accessToken) return null;
+  if (typeof refreshToken !== "string" || !refreshToken) return null;
+  if (typeof userId !== "string" || !userId) return null;
+  return {
+    accessToken,
+    refreshToken,
+    userId,
+    expiresIn: typeof candidate.expiresIn === "number" ? candidate.expiresIn : 0,
+  };
 }
 
 async function authenticate(): Promise<ApiFailure | null> {
-  const stored = loadSession();
-  if (stored) {
-    const refreshed = await send("/v1/auth/refresh", {
-      method: "POST",
-      body: { refreshToken: stored.refreshToken },
-    });
-    if ("error" in refreshed) return refreshed.error!;
-    if (refreshed.response.ok) {
-      const session = refreshed.body as SessionResponse;
-      accessToken = session.accessToken;
-      saveSession({ userId: session.userId, refreshToken: session.refreshToken });
-      saveRefreshCredentials(apiBaseUrl(), session);
-      return null;
+  try {
+    const stored = loadSession();
+    if (stored) {
+      const refreshed = await send("/v1/auth/refresh", {
+        method: "POST",
+        body: { refreshToken: stored.refreshToken },
+      });
+      if ("error" in refreshed) return refreshed.error!;
+      if (refreshed.response.ok) {
+        const session = readSession(refreshed.body);
+        if (session) {
+          accessToken = session.accessToken;
+          saveSession({ userId: session.userId, refreshToken: session.refreshToken });
+          saveRefreshCredentials(apiBaseUrl(), session);
+          return null;
+        }
+        // A malformed refresh response means the stored session is unusable.
+        await clearSession();
+      } else if (refreshed.response.status !== 401) {
+        return asFailure(refreshed.response.status, refreshed.body);
+      } else {
+        await clearSession();
+      }
     }
-    if (refreshed.response.status !== 401) return asFailure(refreshed.response.status, refreshed.body);
-    clearSession();
+
+    const created = await send("/v1/auth/device", { method: "POST" });
+    if ("error" in created) return created.error!;
+    if (!created.response.ok) return asFailure(created.response.status, created.body);
+
+    const session = readSession(created.body);
+    if (!session) return failure("AUTH_FAILED", "The WidgetComposer API returned an invalid session.");
+    accessToken = session.accessToken;
+    saveSession({ userId: session.userId, refreshToken: session.refreshToken });
+    saveRefreshCredentials(apiBaseUrl(), session);
+    return null;
+  } catch (error) {
+    return failure("AUTH_FAILED", error instanceof Error ? error.message : "Couldn't sign in to the WidgetComposer API.");
   }
-
-  const created = await send("/v1/auth/device", { method: "POST" });
-  if ("error" in created) return created.error!;
-  if (!created.response.ok) return asFailure(created.response.status, created.body);
-
-  const session = created.body as SessionResponse;
-  accessToken = session.accessToken;
-  saveSession({ userId: session.userId, refreshToken: session.refreshToken });
-  saveRefreshCredentials(apiBaseUrl(), session);
-  return null;
 }
 
 let authenticationRequest: Promise<ApiFailure | null> | null = null;

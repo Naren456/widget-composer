@@ -1,0 +1,111 @@
+import { StyleSheet } from "react-native";
+
+import { colors, radius, spacing, typography } from "@/theme/tokens";
+
+export const styles = StyleSheet.create({
+  container: {
+    borderRadius: 28,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    backgroundColor: colors.surface,
+    padding: spacing.sm,
+    gap: spacing.sm,
+  },
+  containerFocused: {
+    borderColor: colors.brandDeep,
+    boxShadow: `0 0 18px ${colors.glow}`,
+  },
+  chip: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: spacing.xs,
+    maxWidth: "100%",
+    marginLeft: spacing.xs,
+    marginTop: spacing.xs,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+    backgroundColor: colors.brandWash,
+  },
+  chipText: {
+    ...typography.meta,
+    color: colors.brand,
+    flexShrink: 1,
+  },
+  imageChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: spacing.sm,
+    marginLeft: spacing.xs,
+    marginTop: spacing.xs,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 5,
+    borderRadius: radius.lg,
+    backgroundColor: colors.brandWash,
+  },
+  imageThumb: { width: 34, height: 34, borderRadius: radius.sm },
+  disabled: { opacity: 0.5 },
+  linkRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    marginHorizontal: spacing.xs,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.lg,
+    backgroundColor: colors.background,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  linkInput: {
+    flex: 1,
+    ...typography.body,
+    color: colors.text,
+    paddingVertical: spacing.sm,
+  },
+  linkAction: {
+    ...typography.label,
+    color: colors.brand,
+  },
+  linkActionDisabled: {
+    color: colors.textSubtle,
+  },
+  row: {
+    flexDirection: "row",
+    alignItems: "flex-end",
+    gap: spacing.xs,
+  },
+  iconButton: {
+    width: 40,
+    height: 40,
+    borderRadius: radius.pill,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  input: {
+    flex: 1,
+    maxHeight: 140,
+    ...typography.body,
+    fontSize: 16,
+    color: colors.text,
+    paddingHorizontal: spacing.xs,
+    paddingTop: 10,
+    paddingBottom: 10,
+    textAlignVertical: "center",
+  },
+  send: {
+    width: 40,
+    height: 40,
+    borderRadius: radius.pill,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.brand,
+  },
+  sendDisabled: {
+    backgroundColor: colors.track,
+  },
+  pressed: {
+    opacity: 0.8,
+  },
+});

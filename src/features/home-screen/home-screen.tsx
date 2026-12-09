@@ -52,6 +52,13 @@ export default function Home() {
     paramsRef.current = params;
   }, [params]);
 
+  // Refresh notices are transient status, not a permanent banner.
+  useEffect(() => {
+    if (!refreshNotice) return;
+    const timer = setTimeout(() => setRefreshNotice(null), 4000);
+    return () => clearTimeout(timer);
+  }, [refreshNotice]);
+
   // Android back closes the drawer before leaving the screen.
   useEffect(() => {
     if (!drawerOpen) return;

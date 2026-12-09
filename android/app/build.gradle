@@ -105,10 +105,16 @@ android {
             keyPassword 'android'
         }
         release {
-            storeFile file(findProperty('RELEASE_STORE_FILE') ?: 'debug.keystore')
-            storePassword findProperty('RELEASE_STORE_PASSWORD') ?: 'android'
-            keyAlias findProperty('RELEASE_KEY_ALIAS') ?: 'androiddebugkey'
-            keyPassword findProperty('RELEASE_KEY_PASSWORD') ?: 'android'
+            // Never fall back to the public debug keystore. Without a supplied
+            // keystore the release build stays unsigned instead of silently shipping
+            // a debug-signed APK.
+            def releaseStoreFile = findProperty('RELEASE_STORE_FILE')
+            if (releaseStoreFile != null) {
+                storeFile file(releaseStoreFile)
+                storePassword findProperty('RELEASE_STORE_PASSWORD')
+                keyAlias findProperty('RELEASE_KEY_ALIAS')
+                keyPassword findProperty('RELEASE_KEY_PASSWORD')
+            }
         }
     }
     buildTypes {
@@ -118,7 +124,7 @@ android {
         release {
             // Caution! In production, you need to generate your own keystore file.
             // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig signingConfigs.release
+            signingConfig findProperty('RELEASE_STORE_FILE') != null ? signingConfigs.release : null
             def enableShrinkResources = findProperty('android.enableShrinkResourcesInReleaseBuilds') ?: 'false'
             shrinkResources enableShrinkResources.toBoolean()
             minifyEnabled enableMinifyInReleaseBuilds

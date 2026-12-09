@@ -29,7 +29,13 @@ class WidgetRuntimeModule : Module() {
     /** Stores a widget's spec and data and redraws every instance. */
     Function("save") { widgetId: String, payloadJson: String ->
       val payload = JSONObject(payloadJson)
-      require(payload.has("spec")) { "payload needs a spec" }
+      val validation = WidgetSpecValidator.validatePayload(payload)
+      require(validation.isValid) {
+        validation.errors.joinToString("; ") { it.toString() }
+      }
+      validation.warnings.forEach { warning ->
+        Log.w(ComposerWidgetProvider.TAG, "WidgetSpec warning: $warning")
+      }
       WidgetStore(context).put(widgetId, payloadJson)
       Log.d(ComposerWidgetProvider.TAG, "saved widget $widgetId (${payloadJson.length} bytes)")
       ComposerWidgetProvider.updateAll(context)

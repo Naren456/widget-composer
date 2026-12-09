@@ -15,8 +15,8 @@ type Row = {
 };
 
 /**
- * Profile without an account system: there is no sign-in or backend yet, so identity
- * and plan are not invented.
+ * Profile for the anonymous device account the API creates on first use: there is no
+ * user-facing sign-in yet, so identity and plan are not invented.
  */
 export default function Profile() {
   const version = Constants.expoConfig?.version ?? "1.0.0";
