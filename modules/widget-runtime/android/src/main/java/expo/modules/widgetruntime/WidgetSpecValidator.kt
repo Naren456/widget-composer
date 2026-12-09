@@ -296,7 +296,7 @@ internal object WidgetSpecValidator {
       val sourceId = match.groupValues[1]
       val source = sources[sourceId]
       if (source == null) {
-        issue("UNDECLARED_DATA_SOURCE", path, "Binding uses undeclared data source \\"$sourceId\\".")
+        issue("UNDECLARED_DATA_SOURCE", path, "Binding uses undeclared data source $sourceId.")
       } else {
         usedSources += sourceId
       }
@@ -361,13 +361,13 @@ internal object WidgetSpecValidator {
         "list" -> {
           val sourceId = node.optString("source")
           if (sources.containsKey(sourceId)) usedSources += sourceId
-          else issue("UNDECLARED_DATA_SOURCE", "$path.source", "List uses undeclared data source \\"$sourceId\\".")
+          else issue("UNDECLARED_DATA_SOURCE", "$path.source", "List uses undeclared data source $sourceId.")
         }
         "streak_chart" -> {
           val sourceId = node.optString("source")
           val source = sources[sourceId]
           if (source == null) {
-            issue("UNDECLARED_DATA_SOURCE", "$path.source", "Streak chart uses undeclared data source \\"$sourceId\\".")
+            issue("UNDECLARED_DATA_SOURCE", "$path.source", "Streak chart uses undeclared data source $sourceId.")
           } else {
             usedSources += sourceId
             if (source.optString("connector") != "github" || source.optString("query") != "contribution_streak") {
@@ -395,7 +395,7 @@ internal object WidgetSpecValidator {
 
     visit(root, "$.spec.root", 1)
     sources.keys.filterNot(usedSources::contains).forEach { id ->
-      issue("UNUSED_DATA_SOURCE", "$.spec.dataSources", "Data source \\"$id\\" is never used.")
+      issue("UNUSED_DATA_SOURCE", "$.spec.dataSources", "Data source $id is never used.")
     }
   }
 
