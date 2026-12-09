@@ -137,7 +137,7 @@ internal class ComposerGlanceWidget : GlanceAppWidget() {
             Spacer(GlanceModifier.height(if (compact) 4.dp else 8.dp))
             val root = spec.optJSONObject("root")
             if (root != null) {
-              WidgetNodeView(root, renderData, images, palette, context, homeIntent, widgetId.orEmpty(), compact, transparentCanvas)
+              WidgetNodeView(WidgetRenderNode.fromJson(root), renderData, images, palette, context, homeIntent, widgetId.orEmpty(), compact, transparentCanvas)
             }
             if (newsCount > 1 && newsSourceId != null) {
               Spacer(GlanceModifier.height(if (compact) 4.dp else 8.dp))
