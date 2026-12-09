@@ -33,7 +33,7 @@ internal object WidgetSpecValidator {
 
     val schemaNumber = spec.opt("schemaVersion") as? Number
     val schemaVersion = schemaNumber?.toInt()
-    if (schemaNumber == null || schemaNumber.toDouble() != schemaVersion?.toDouble()) {
+    if (schemaNumber == null || schemaVersion == null || schemaNumber.toDouble() != schemaVersion.toDouble()) {
       errors += Issue("INVALID_SCHEMA_VERSION", "$.spec.schemaVersion", "Expected an integer schema version.")
       return Result(errors, warnings)
     }
@@ -141,7 +141,7 @@ internal object WidgetSpecValidator {
       "text" -> requiredString("text")
       "image" -> requiredString("source")
       "link" -> { requiredString("label"); requiredString("urlBinding") }
-      "clock" -> if (node.opt("format") !in setOf("12_hour", "24_hour")) {
+      "clock" -> if ((node.opt("format") as? String) !in setOf("12_hour", "24_hour")) {
         errors += Issue("INVALID_PROPERTY", "$path.format", "Expected 12_hour or 24_hour.")
       }
       "metric" -> { requiredString("label"); requiredString("valueBinding") }
