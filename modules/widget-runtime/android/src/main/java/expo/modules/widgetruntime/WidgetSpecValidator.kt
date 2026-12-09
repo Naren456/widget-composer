@@ -192,7 +192,7 @@ internal object WidgetSpecValidator {
   private fun isHttpUrl(value: Any?): Boolean {
     if (value !is String || value.length > 2048) return false
     val uri = Uri.parse(value)
-    return uri.scheme in setOf("http", "https") && !uri.host.isNullOrBlank()
+    return (uri.scheme == "http" || uri.scheme == "https") && !uri.host.isNullOrBlank()
   }
 
   private fun validateNode(
@@ -290,7 +290,7 @@ internal object WidgetSpecValidator {
     fun optionalEnum(key: String, values: Set<String>) {
       if (!node.has(key)) return
       val value = node.opt(key) as? String
-      if (value !in values) errors += Issue("INVALID_PROPERTY", "$path.$key", "Expected one of ${values.joinToString()}.")
+      if (value == null || value !in values) errors += Issue("INVALID_PROPERTY", "$path.$key", "Expected one of ${values.joinToString()}.")
     }
 
     when (type) {
@@ -347,7 +347,7 @@ internal object WidgetSpecValidator {
         requiredString("label", 40)
         val action = node.optJSONObject("action")
         val actionType = action?.optString("type")
-        if (action == null || actionType !in WidgetContract.ACTION_TYPES) {
+        if (action == null || actionType == null || actionType !in WidgetContract.ACTION_TYPES) {
           errors += Issue("INVALID_ACTION", "$path.action", "Expected a supported widget action.")
         } else when (actionType) {
           "open_url" -> if (action.opt("urlBinding") !is String || action.optString("urlBinding").isBlank()) {
