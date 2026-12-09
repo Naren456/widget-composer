@@ -43,7 +43,7 @@ import org.json.JSONObject
 @OptIn(ExperimentalGlanceRemoteViewsApi::class)
 @Composable
 internal fun WidgetNodeView(
-  node: JSONObject,
+  node: WidgetRenderNode,
   data: JSONObject?,
   images: Map<String, Bitmap>,
   palette: WidgetPalette,
@@ -53,61 +53,62 @@ internal fun WidgetNodeView(
   compact: Boolean,
   transparentCanvas: Boolean = false,
 ) {
-  when (node.optString("type")) {
+  val spec = node.spec
+  when (node.type) {
     "column" -> {
-      val children = node.optJSONArray("children") ?: JSONArray()
+      val children = node.children
       var modifier = GlanceModifier.fillMaxWidth()
-      if (node.optBoolean("surface", false) && !transparentCanvas) {
-        modifier = modifier.background(palette.surface).cornerRadius(node.optInt("radiusDp", 16).coerceIn(0, 24).dp)
-          .padding(if (compact) node.optInt("paddingDp", 8).coerceIn(0, 12).dp else node.optInt("paddingDp", 12).coerceIn(0, 24).dp)
+      if (spec.optBoolean("surface", false) && !transparentCanvas) {
+        modifier = modifier.background(palette.surface).cornerRadius(spec.optInt("radiusDp", 16).coerceIn(0, 24).dp)
+          .padding(if (compact) spec.optInt("paddingDp", 8).coerceIn(0, 12).dp else spec.optInt("paddingDp", 12).coerceIn(0, 24).dp)
       }
       Column(modifier = modifier) {
-        for (index in 0 until minOf(children.length(), 10)) {
-          if (index > 0) Spacer(GlanceModifier.height(if (compact) node.optInt("gap", 0).coerceIn(0, 8).dp else node.optInt("gap", 0).coerceIn(0, 64).dp))
-          children.optJSONObject(index)?.let { WidgetNodeView(it, data, images, palette, context, homeIntent, widgetId, compact) }
+        for (index in children.indices.take(10)) {
+          if (index > 0) Spacer(GlanceModifier.height(if (compact) spec.optInt("gap", 0).coerceIn(0, 8).dp else spec.optInt("gap", 0).coerceIn(0, 64).dp))
+          WidgetNodeView(children[index], data, images, palette, context, homeIntent, widgetId, compact)
         }
       }
     }
     "row" -> {
-      val children = node.optJSONArray("children") ?: JSONArray()
+      val children = spec.optJSONArray("children") ?: JSONArray()
       var modifier = GlanceModifier.fillMaxWidth()
-      if (node.optBoolean("surface", false) && !transparentCanvas) {
-        modifier = modifier.background(palette.surface).cornerRadius(node.optInt("radiusDp", 16).coerceIn(0, 24).dp)
-          .padding(if (compact) node.optInt("paddingDp", 8).coerceIn(0, 12).dp else node.optInt("paddingDp", 12).coerceIn(0, 24).dp)
+      if (spec.optBoolean("surface", false) && !transparentCanvas) {
+        modifier = modifier.background(palette.surface).cornerRadius(spec.optInt("radiusDp", 16).coerceIn(0, 24).dp)
+          .padding(if (compact) spec.optInt("paddingDp", 8).coerceIn(0, 12).dp else spec.optInt("paddingDp", 12).coerceIn(0, 24).dp)
       }
       Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
         for (index in 0 until minOf(children.length(), 10)) {
-          if (index > 0) Spacer(GlanceModifier.width(if (compact) node.optInt("gap", 0).coerceIn(0, 8).dp else node.optInt("gap", 0).coerceIn(0, 64).dp))
+          if (index > 0) Spacer(GlanceModifier.width(if (compact) spec.optInt("gap", 0).coerceIn(0, 8).dp else spec.optInt("gap", 0).coerceIn(0, 64).dp))
           children.optJSONObject(index)?.let { WidgetNodeView(it, data, images, palette, context, homeIntent, widgetId, compact) }
         }
       }
     }
     "text" -> {
-      val style = node.optString("style", "body")
-      val color = when (node.optString("colorToken")) { "muted" -> palette.muted; "accent" -> palette.accent; else -> if (style == "caption") palette.muted else palette.text }
-      val weight = when (node.optString("weight")) { "bold" -> FontWeight.Bold; "medium" -> FontWeight.Medium; "normal" -> FontWeight.Normal; else -> if (style == "title") FontWeight.Bold else FontWeight.Normal }
-      val requestedSize = node.optInt("fontSizeDp", if (style == "title") 17 else if (style == "caption") 10 else 14).coerceIn(10, 32)
-      Text(template(node.optString("text"), data), style = textStyle(color, if (compact) minOf(requestedSize, 14) else requestedSize, weight, palette.fontFamily), maxLines = if (compact) 2 else 3)
+      val style = spec.optString("style", "body")
+      val color = when (spec.optString("colorToken")) { "muted" -> palette.muted; "accent" -> palette.accent; else -> if (style == "caption") palette.muted else palette.text }
+      val weight = when (spec.optString("weight")) { "bold" -> FontWeight.Bold; "medium" -> FontWeight.Medium; "normal" -> FontWeight.Normal; else -> if (style == "title") FontWeight.Bold else FontWeight.Normal }
+      val requestedSize = spec.optInt("fontSizeDp", if (style == "title") 17 else if (style == "caption") 10 else 14).coerceIn(10, 32)
+      Text(template(spec.optString("text"), data), style = textStyle(color, if (compact) minOf(requestedSize, 14) else requestedSize, weight, palette.fontFamily), maxLines = if (compact) 2 else 3)
     }
     "image" -> {
-      val source = node.optString("source")
+      val source = spec.optString("source")
       val bitmap = images[source]
       if (bitmap != null) {
-        val fit = if (node.optString("fit") == "contain") ContentScale.Fit else ContentScale.Crop
+        val fit = if (spec.optString("fit") == "contain") ContentScale.Fit else ContentScale.Crop
         val maxImageSize = if (compact) 40 else 240
         Image(
-          ImageProvider(bitmap), node.optString("alt", "Widget image"),
-          GlanceModifier.size(node.optInt("widthDp", 48).coerceIn(24, maxImageSize).dp, node.optInt("heightDp", 48).coerceIn(24, maxImageSize).dp)
-            .cornerRadius(node.optInt("radiusDp", 12).coerceIn(0, 24).dp),
+          ImageProvider(bitmap), spec.optString("alt", "Widget image"),
+          GlanceModifier.size(spec.optInt("widthDp", 48).coerceIn(24, maxImageSize).dp, spec.optInt("heightDp", 48).coerceIn(24, maxImageSize).dp)
+            .cornerRadius(spec.optInt("radiusDp", 12).coerceIn(0, 24).dp),
           fit,
         )
       } else {
-        Text(node.optString("alt", "Image unavailable"), style = textStyle(palette.muted, 10, FontWeight.Normal, palette.fontFamily), maxLines = 1)
+        Text(spec.optString("alt", "Image unavailable"), style = textStyle(palette.muted, 10, FontWeight.Normal, palette.fontFamily), maxLines = 1)
       }
     }
     "link" -> {
-      val label = node.optString("label")
-      val url = safeUrl(resolve(data, node.optString("urlBinding")))
+      val label = spec.optString("label")
+      val url = safeUrl(resolve(data, spec.optString("urlBinding")))
       val modifier = if (url != null) GlanceModifier.clickable(actionStartActivity(openUrlIntent(url))) else GlanceModifier
       Text(label, modifier, style = TextStyle(color = ColorProvider(palette.accent), fontSize = 12.sp, fontWeight = FontWeight.Medium, fontFamily = palette.fontFamily, textDecoration = TextDecoration.Underline), maxLines = 1)
     }
@@ -118,13 +119,13 @@ internal fun WidgetNodeView(
         else -> R.layout.wr_clock
       }
       val remoteViews = RemoteViews(context.packageName, clockLayout).apply {
-        val format = node.optString("format", "12_hour")
-        val seconds = node.optBoolean("showSeconds", false)
+        val format = spec.optString("format", "12_hour")
+        val seconds = spec.optBoolean("showSeconds", false)
         val timeFormat = if (format == "24_hour") if (seconds) "HH:mm:ss" else "HH:mm" else if (seconds) "h:mm:ss a" else "h:mm a"
         setCharSequence(R.id.wr_clock_time, "setFormat12Hour", timeFormat)
         setCharSequence(R.id.wr_clock_time, "setFormat24Hour", timeFormat)
         setTextColor(R.id.wr_clock_time, palette.accent.toArgb())
-        setViewVisibility(R.id.wr_clock_date, if (node.optBoolean("showDate", false)) android.view.View.VISIBLE else android.view.View.GONE)
+        setViewVisibility(R.id.wr_clock_date, if (spec.optBoolean("showDate", false)) android.view.View.VISIBLE else android.view.View.GONE)
         setCharSequence(R.id.wr_clock_date, "setFormat12Hour", "EEE, MMM d")
         setCharSequence(R.id.wr_clock_date, "setFormat24Hour", "EEE, MMM d")
         setTextColor(R.id.wr_clock_date, palette.muted.toArgb())
@@ -133,17 +134,17 @@ internal fun WidgetNodeView(
     }
     "metric" -> {
       Column {
-        Text(resolve(data, node.optString("valueBinding")) ?: "–", style = textStyle(palette.accent, 26, FontWeight.Bold, palette.fontFamily), maxLines = 1)
-        Text(node.optString("label"), style = textStyle(palette.muted, 10, FontWeight.Normal, palette.fontFamily), maxLines = 1)
+        Text(resolve(data, spec.optString("valueBinding")) ?: "–", style = textStyle(palette.accent, 26, FontWeight.Bold, palette.fontFamily), maxLines = 1)
+        Text(spec.optString("label"), style = textStyle(palette.muted, 10, FontWeight.Normal, palette.fontFamily), maxLines = 1)
       }
     }
     "progress" -> {
-      val value = (resolve(data, node.optString("valueBinding"))?.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
-      val max = node.optInt("maxValue", 100).coerceAtLeast(1)
-      val width = node.optInt("widthDp", 128).coerceIn(50, 240)
-      val height = node.optInt("heightDp", 7).coerceIn(3, 16)
+      val value = (resolve(data, spec.optString("valueBinding"))?.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
+      val max = spec.optInt("maxValue", 100).coerceAtLeast(1)
+      val width = spec.optInt("widthDp", 128).coerceIn(50, 240)
+      val height = spec.optInt("heightDp", 7).coerceIn(3, 16)
       Column {
-        if (node.optString("label").isNotBlank()) Text(node.optString("label"), style = textStyle(palette.muted, 10, FontWeight.Normal, palette.fontFamily), maxLines = 1)
+        if (spec.optString("label").isNotBlank()) Text(spec.optString("label"), style = textStyle(palette.muted, 10, FontWeight.Normal, palette.fontFamily), maxLines = 1)
         Box(modifier = GlanceModifier.width(width.dp).height(height.dp).background(palette.divider).cornerRadius((height / 2).coerceAtLeast(1).dp)) {
           val fill = (width * (value / max).coerceIn(0.0, 1.0)).toInt().coerceAtLeast(if (value > 0) 1 else 0)
           if (fill > 0) Box(modifier = GlanceModifier.width(fill.dp).height(height.dp).background(palette.accent).cornerRadius((height / 2).coerceAtLeast(1).dp)) {}
@@ -151,16 +152,16 @@ internal fun WidgetNodeView(
       }
     }
     "device_info" -> {
-      val metric = readDeviceMetric(context, node.optString("metric"))
-      val label = node.optString("label").takeIf { it.isNotBlank() } ?: metric.label
-      val display = node.optString("display").ifBlank {
-        if (node.optString("metric") == "battery_level" || node.optString("metric") == "storage_used_percent") "progress" else "text"
+      val metric = readDeviceMetric(context, spec.optString("metric"))
+      val label = spec.optString("label").takeIf { it.isNotBlank() } ?: metric.label
+      val display = spec.optString("display").ifBlank {
+        if (spec.optString("metric") == "battery_level" || spec.optString("metric") == "storage_used_percent") "progress" else "text"
       }
       when (display) {
         "progress" -> {
           val progress = metric.progress ?: 0
-          val width = node.optInt("widthDp", 128).coerceIn(50, 240)
-          val height = node.optInt("heightDp", 7).coerceIn(3, 16)
+          val width = spec.optInt("widthDp", 128).coerceIn(50, 240)
+          val height = spec.optInt("heightDp", 7).coerceIn(3, 16)
           Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
               Text(label, style = textStyle(palette.muted, 10, FontWeight.Normal, palette.fontFamily), maxLines = 1)
@@ -183,8 +184,8 @@ internal fun WidgetNodeView(
       }
     }
     "list" -> {
-      val items = data?.optJSONObject(node.optString("source"))?.optJSONArray("items") ?: JSONArray()
-      val requestedCount = node.optInt("maxItems", 3).coerceIn(1, 5)
+      val items = data?.optJSONObject(spec.optString("source"))?.optJSONArray("items") ?: JSONArray()
+      val requestedCount = spec.optInt("maxItems", 3).coerceIn(1, 5)
       val count = minOf(items.length(), if (compact) 1 else requestedCount, 5)
       if (count == 0) {
         Text(if (data == null) "Loading…" else "Nothing here", style = textStyle(palette.muted, 10, FontWeight.Normal, palette.fontFamily), maxLines = 1)
@@ -206,12 +207,12 @@ internal fun WidgetNodeView(
         }
       }
     }
-    "streak_chart" -> StreakChart(node, data, palette)
+    "streak_chart" -> StreakChart(spec, data, palette)
     "divider" -> Box(GlanceModifier.fillMaxWidth().height(1.dp).background(palette.divider)) {}
-    "spacer" -> Spacer(GlanceModifier.height(node.optInt("sizeDp", 8).coerceIn(1, 64).dp))
+    "spacer" -> Spacer(GlanceModifier.height(spec.optInt("sizeDp", 8).coerceIn(1, 64).dp))
     "button" -> {
-      val label = template(node.optString("label"), data)
-      val action = node.optJSONObject("action")
+      val label = template(spec.optString("label"), data)
+      val action = spec.optJSONObject("action")
       val actionType = action?.optString("type")
       val url = if (actionType == "open_url") safeUrl(resolve(data, action?.optString("urlBinding") ?: "")) else null
       var modifier = GlanceModifier
@@ -237,9 +238,9 @@ internal fun WidgetNodeView(
       }
     }
     "toggle" -> {
-      val isOn = node.optBoolean("isOn", false)
+      val isOn = spec.optBoolean("isOn", false)
       Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(node.optString("label"), style = textStyle(palette.text, 12, FontWeight.Medium, palette.fontFamily), maxLines = 1)
+        Text(spec.optString("label"), style = textStyle(palette.text, 12, FontWeight.Medium, palette.fontFamily), maxLines = 1)
         Spacer(GlanceModifier.width(8.dp))
         Box(
           modifier = GlanceModifier.width(34.dp).height(20.dp)
@@ -251,40 +252,40 @@ internal fun WidgetNodeView(
       }
     }
     "slider" -> {
-      val min = node.optInt("minValue", 0)
-      val max = node.optInt("maxValue", 100).coerceAtLeast(min + 1)
-      val value = resolve(data, node.optString("valueBinding"))?.toDoubleOrNull()?.toInt()?.coerceIn(min, max) ?: min
+      val min = spec.optInt("minValue", 0)
+      val max = spec.optInt("maxValue", 100).coerceAtLeast(min + 1)
+      val value = resolve(data, spec.optString("valueBinding"))?.toDoubleOrNull()?.toInt()?.coerceIn(min, max) ?: min
       val width = if (compact) 96 else 144
       val height = 6
       val fill = ((width * (value - min).toFloat() / (max - min)).toInt()).coerceIn(0, width)
       Column {
-        Text("${node.optString("label")}: $value", style = textStyle(palette.muted, 10, FontWeight.Normal, palette.fontFamily), maxLines = 1)
+        Text("${spec.optString("label")}: $value", style = textStyle(palette.muted, 10, FontWeight.Normal, palette.fontFamily), maxLines = 1)
         Box(GlanceModifier.width(width.dp).height(height.dp).background(palette.divider).cornerRadius(3.dp)) {
           if (fill > 0) Box(GlanceModifier.width(fill.dp).height(height.dp).background(palette.accent).cornerRadius(3.dp)) {}
         }
       }
     }
     "chip" -> {
-      val selected = node.optBoolean("isSelected", false)
+      val selected = spec.optBoolean("isSelected", false)
       val background = if (selected) palette.accent else palette.surface
       val foreground = if (selected) Color(materialOnColor(background.toArgb())) else palette.muted
       Box(
         modifier = GlanceModifier.background(background).cornerRadius(18.dp).padding(horizontal = 10.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
       ) {
-        Text(node.optString("label"), style = textStyle(foreground, 11, FontWeight.Medium, palette.fontFamily), maxLines = 1)
+        Text(spec.optString("label"), style = textStyle(foreground, 11, FontWeight.Medium, palette.fontFamily), maxLines = 1)
       }
     }
     "shape" -> {
-      var width = node.optInt("widthDp", 32).coerceIn(1, 240)
-      var height = node.optInt("heightDp", 32).coerceIn(1, 240)
-      val shape = node.optString("shape")
+      var width = spec.optInt("widthDp", 32).coerceIn(1, 240)
+      var height = spec.optInt("heightDp", 32).coerceIn(1, 240)
+      val shape = spec.optString("shape")
       if (shape == "circle") {
         val diameter = minOf(width, height)
         width = diameter
         height = diameter
       }
-      val color = when (node.optString("colorToken", "accent")) {
+      val color = when (spec.optString("colorToken", "accent")) {
         "background" -> palette.background
         "surface" -> palette.surface
         "text" -> palette.text
@@ -304,7 +305,7 @@ internal fun WidgetNodeView(
       ) {}
     }
     "badge" -> {
-      val (background, foreground) = when (node.optString("tone")) {
+      val (background, foreground) = when (spec.optString("tone")) {
         "success" -> Color(0xFF1B5E20) to Color.White
         "warning" -> Color(0xFFF9A825) to Color(0xFF211F1A)
         "danger" -> Color(0xFFB3261E) to Color.White
@@ -315,7 +316,7 @@ internal fun WidgetNodeView(
         modifier = GlanceModifier.background(background).cornerRadius(18.dp).padding(horizontal = 9.dp, vertical = 5.dp),
         contentAlignment = Alignment.Center,
       ) {
-        Text(node.optString("label"), style = textStyle(foreground, 10, FontWeight.Medium, palette.fontFamily), maxLines = 1)
+        Text(spec.optString("label"), style = textStyle(foreground, 10, FontWeight.Medium, palette.fontFamily), maxLines = 1)
       }
     }
   }
