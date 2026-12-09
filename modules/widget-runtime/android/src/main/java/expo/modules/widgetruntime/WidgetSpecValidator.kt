@@ -100,6 +100,12 @@ internal object WidgetSpecValidator {
     if (schemaVersion >= 6 && presentation.optJSONObject("palette") == null) {
       issue("palette", "A palette is required by WidgetSpec v6 and later.")
     }
+    if (schemaVersion < 6 && presentation.has("palette")) issue("palette", "Palette tokens require WidgetSpec v6.")
+    if (schemaVersion < 4 && presentation.has("fontFamily")) issue("fontFamily", "fontFamily requires WidgetSpec v4.")
+    if (schemaVersion < 9 && presentation.has("backgroundImageAssetId")) issue("backgroundImageAssetId", "Background images require WidgetSpec v9.")
+    if (schemaVersion < 11 && (
+      presentation.has("designSystem") || presentation.has("seedColor") || presentation.has("colorSchemes")
+    )) issue("designSystem", "Semantic design tokens require WidgetSpec v11.")
     presentation.optJSONObject("palette")?.let { palette ->
       for (key in listOf("background", "surface", "text", "muted", "accent", "border")) {
         if (!isHexColor(palette.opt(key))) issue("palette.$key", "Expected a six-digit hex color.")
@@ -220,6 +226,10 @@ internal object WidgetSpecValidator {
     if (schemaVersion < 12 && type in setOf("shape", "badge")) {
       errors += Issue("COMPONENT_VERSION_MISMATCH", "$path.type", "The $type component requires WidgetSpec v12.")
     }
+    if (schemaVersion == 1 && type == "clock") errors += Issue("COMPONENT_VERSION_MISMATCH", "$path.type", "Clock components require WidgetSpec v2.")
+    if (schemaVersion < 5 && type == "streak_chart") errors += Issue("COMPONENT_VERSION_MISMATCH", "$path.type", "streak_chart requires WidgetSpec v5.")
+    if (schemaVersion < 7 && node.has("imagePrompt")) errors += Issue("PROPERTY_VERSION_MISMATCH", "$path.imagePrompt", "imagePrompt requires WidgetSpec v7.")
+    if (schemaVersion < 8 && node.optJSONObject("action")?.optString("type") == "lock_screen") errors += Issue("ACTION_VERSION_MISMATCH", "$path.action", "lock_screen requires WidgetSpec v8.")
 
     // Do not impose today's property requirements on historical schema versions.
     if (schemaVersion == WidgetContract.CURRENT_SCHEMA_VERSION) {
@@ -284,7 +294,16 @@ internal object WidgetSpecValidator {
     }
 
     when (type) {
-      "column", "row", "divider" -> Unit
+      "column", "row" -> {
+        if (node.has("gap")) requiredNumber("gap", 0.0, 64.0)
+        if (node.has("radiusDp")) requiredNumber("radiusDp", 0.0, 24.0)
+        if (node.has("paddingDp")) requiredNumber("paddingDp", 0.0, 24.0)
+        if (node.has("surface") && node.opt("surface") !is Boolean) errors += Issue("INVALID_PROPERTY", "$path.surface", "Expected a boolean.")
+        optionalEnum("gapRole", setOf("none", "extraSmall", "small", "medium", "large", "extraLarge", "extraExtraLarge"))
+        optionalEnum("shapeRole", setOf("extraSmall", "small", "medium", "large", "extraLarge", "full"))
+        optionalEnum("paddingRole", setOf("none", "extraSmall", "small", "medium", "large", "extraLarge", "extraExtraLarge"))
+      }
+      "divider" -> Unit
       "text" -> {
         requiredString("text", 120)
         optionalEnum("style", setOf("title", "body", "caption"))
@@ -299,6 +318,9 @@ internal object WidgetSpecValidator {
         if (node.has("heightDp")) requiredNumber("heightDp", 24.0, 240.0)
         if (node.has("radiusDp")) requiredNumber("radiusDp", 0.0, 24.0)
         if (node.has("alt")) requiredString("alt", 120)
+        if (node.has("imagePrompt") && node.optString("imagePrompt").length > 600) {
+          errors += Issue("INVALID_PROPERTY", "$path.imagePrompt", "imagePrompt must be at most 600 characters.")
+        }
       }
       "link" -> { requiredString("label", 40); requiredString("urlBinding") }
       "clock" -> {
@@ -342,7 +364,7 @@ internal object WidgetSpecValidator {
         if (node.opt("isOn") !is Boolean) errors += Issue("INVALID_PROPERTY", "$path.isOn", "Expected a boolean.")
       }
       "slider" -> {
-        requiredString("label")
+        requiredString("label", 40)
         requiredString("valueBinding")
         requiredNumber("minValue", 0.0)
         requiredNumber("maxValue", maximum = 1_000_000.0)
@@ -353,7 +375,7 @@ internal object WidgetSpecValidator {
         }
       }
       "chip" -> {
-        requiredString("label")
+        requiredString("label", 40)
         requiredString("valueBinding")
         if (node.opt("isSelected") !is Boolean) errors += Issue("INVALID_PROPERTY", "$path.isSelected", "Expected a boolean.")
       }
