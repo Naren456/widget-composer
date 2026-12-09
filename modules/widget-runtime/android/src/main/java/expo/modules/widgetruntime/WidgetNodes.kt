@@ -70,16 +70,16 @@ internal fun WidgetNodeView(
       }
     }
     "row" -> {
-      val children = spec.optJSONArray("children") ?: JSONArray()
+      val children = node.children
       var modifier = GlanceModifier.fillMaxWidth()
       if (spec.optBoolean("surface", false) && !transparentCanvas) {
         modifier = modifier.background(palette.surface).cornerRadius(spec.optInt("radiusDp", 16).coerceIn(0, 24).dp)
           .padding(if (compact) spec.optInt("paddingDp", 8).coerceIn(0, 12).dp else spec.optInt("paddingDp", 12).coerceIn(0, 24).dp)
       }
       Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-        for (index in 0 until minOf(children.length(), 10)) {
+        for (index in children.indices.take(10)) {
           if (index > 0) Spacer(GlanceModifier.width(if (compact) spec.optInt("gap", 0).coerceIn(0, 8).dp else spec.optInt("gap", 0).coerceIn(0, 64).dp))
-          children.optJSONObject(index)?.let { WidgetNodeView(it, data, images, palette, context, homeIntent, widgetId, compact) }
+          WidgetNodeView(children[index], data, images, palette, context, homeIntent, widgetId, compact)
         }
       }
     }
