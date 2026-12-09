@@ -1,6 +1,5 @@
 package expo.modules.widgetruntime
 
-import android.net.Uri
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -184,11 +183,11 @@ internal object WidgetSpecValidator {
         }
         "website" -> {
           if (source.optString("query") != "page") errors += Issue("INVALID_DATA_SOURCE_QUERY", "$path.query", "Website query must be page.")
-          if (!isHttpUrl(source.opt("url"))) errors += Issue("INVALID_DATA_SOURCE_URL", "$path.url", "Expected an HTTP or HTTPS URL.")
+          if (!isHttpUrl(source.opt("url"))) errors += Issue("INVALID_DATA_SOURCE_URL", "$path.url", "Expected a public HTTPS URL without credentials or a custom port.")
         }
         "news" -> {
           if (source.optString("query") != "latest_items") errors += Issue("INVALID_DATA_SOURCE_QUERY", "$path.query", "News query must be latest_items.")
-          if (!isHttpUrl(source.opt("url"))) errors += Issue("INVALID_DATA_SOURCE_URL", "$path.url", "Expected an HTTP or HTTPS URL.")
+          if (!isHttpUrl(source.opt("url"))) errors += Issue("INVALID_DATA_SOURCE_URL", "$path.url", "Expected a public HTTPS URL without credentials or a custom port.")
         }
         else -> errors += Issue("INVALID_DATA_SOURCE_CONNECTOR", "$path.connector", "Unsupported connector.")
       }
