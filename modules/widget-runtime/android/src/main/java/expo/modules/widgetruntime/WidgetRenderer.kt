@@ -4,10 +4,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
-import android.content.res.Configuration
 import android.os.Build
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -15,10 +13,10 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import android.net.Uri
-import android.util.Base64
 import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
+import androidx.compose.ui.graphics.toArgb
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -53,7 +51,7 @@ internal class WidgetRenderer(
     root.setInt(R.id.wr_root, "setBackgroundColor", if (transparentCanvas) Color.TRANSPARENT else palette.background)
     val backgroundAssetId = presentation?.optString("backgroundImageAssetId")?.takeIf { !transparentCanvas && it.isNotBlank() && it != "null" }
     val backgroundItem = backgroundAssetId?.let { data?.optJSONObject("asset_$it")?.optJSONArray("items")?.optJSONObject(0) }
-    val backgroundBitmap = backgroundItem?.optString("imageData")?.takeIf { it.isNotBlank() }?.let(::decodeImage)
+    val backgroundBitmap = backgroundItem?.optString("imageData")?.takeIf { it.isNotBlank() }?.let(::decodeWidgetImage)
     if (backgroundBitmap != null) {
       root.setViewVisibility(R.id.wr_background, View.VISIBLE)
       root.setImageViewBitmap(R.id.wr_background, backgroundBitmap)
@@ -293,7 +291,7 @@ internal class WidgetRenderer(
     item ?: return text(node.optString("alt", "Image unavailable"), "caption")
     val encoded = item.optString("imageData").takeIf { it.isNotBlank() }
       ?: return text(node.optString("alt", "Image unavailable"), "caption")
-    val bitmap = decodeImage(encoded) ?: return text(node.optString("alt", "Image unavailable"), "caption")
+    val bitmap = decodeWidgetImage(encoded) ?: return text(node.optString("alt", "Image unavailable"), "caption")
     val radius = node.optInt("radiusDp", 8).coerceIn(0, 24)
     val renderedBitmap = if (radius > 0) roundImage(bitmap, radius, node.optInt("widthDp", 48).coerceIn(24, 240)) else bitmap
     return RemoteViews(pkg, if (node.optString("fit") == "contain") R.layout.wr_image_contain else R.layout.wr_image).apply {
@@ -327,38 +325,6 @@ internal class WidgetRenderer(
       views.setOnClickPendingIntent(R.id.wr_text, openUrl(url))
     }
     return views
-  }
-
-  private fun decodeImage(encoded: String): Bitmap? {
-    // The API caps downloaded images at 512 KB (about 683 KB of base64). Decode
-    // bounds first and retain up to 512 px so large widget images stay sharp.
-    if (encoded.length > 700_000) return null
-    return runCatching {
-      val bytes = Base64.decode(encoded, Base64.DEFAULT)
-      val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-      BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-      if (bounds.outWidth <= 0 || bounds.outHeight <= 0 || bounds.outWidth > 10_000 || bounds.outHeight > 10_000) {
-        null
-      } else {
-        var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1024) sample *= 2
-        val options = BitmapFactory.Options().apply { inSampleSize = sample }
-        val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-        if (decoded == null || maxOf(decoded.width, decoded.height) <= MAX_WIDGET_IMAGE_SIDE_PX) {
-          decoded
-        } else {
-          val scale = MAX_WIDGET_IMAGE_SIDE_PX.toFloat() / maxOf(decoded.width, decoded.height)
-          val scaled = Bitmap.createScaledBitmap(
-            decoded,
-            (decoded.width * scale).toInt().coerceAtLeast(1),
-            (decoded.height * scale).toInt().coerceAtLeast(1),
-            true,
-          )
-          if (scaled !== decoded) decoded.recycle()
-          scaled
-        }
-      }
-    }.getOrNull()
   }
 
   private fun clock(node: JSONObject) = RemoteViews(pkg, palette.clockLayout).apply {
@@ -500,29 +466,35 @@ internal class WidgetRenderer(
   /** Request codes must differ per click target, or Android merges the PendingIntents. */
   private fun requestCode() = appWidgetId * 1000 + nextRequestCode++
 
+  /** RemoteViews consumes ARGB ints; resolve the palette through the same source as Glance. */
   private fun paletteFor(theme: String, fontFamily: String, custom: JSONObject?): Palette {
-    val night = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-    val dark = theme == "dark" || (theme == "system" && night)
-    val defaults = if (dark) listOf("#141218", "#211F26", "#E6E1E5", "#CAC4D0", "#D0BCFF", "#938F99")
-      else listOf("#FEF7FF", "#F7F2FA", "#1D1B20", "#49454F", "#6750A4", "#79747E")
-    fun value(key: String, index: Int): Int {
-      val candidate = custom?.optString(key)
-      val hex = candidate?.takeIf { it.matches(Regex("^#[0-9a-fA-F]{6}$")) } ?: defaults[index]
-      return Color.parseColor(hex)
-    }
-    return Palette(value("background", 0), value("surface", 1), value("text", 2), value("muted", 3), value("accent", 4), value("border", 5), clockLayout(fontFamily))
+    val resolved = WidgetPalette.from(context, theme, fontFamily, custom)
+    return Palette(
+      resolved.background.toArgb(),
+      resolved.surface.toArgb(),
+      resolved.text.toArgb(),
+      resolved.muted.toArgb(),
+      resolved.accent.toArgb(),
+      resolved.divider.toArgb(),
+      when (fontFamily) {
+        "serif" -> R.layout.wr_clock_serif
+        "monospace" -> R.layout.wr_clock_monospace
+        else -> R.layout.wr_clock
+      },
+    )
   }
 
-  private fun clockLayout(fontFamily: String) = when (fontFamily) {
-    "serif" -> R.layout.wr_clock_serif
-    "monospace" -> R.layout.wr_clock_monospace
-    else -> R.layout.wr_clock
-  }
-
-  private data class Palette(val background: Int, val surface: Int, val text: Int, val muted: Int, val accent: Int, val divider: Int, val clockLayout: Int)
+  private data class Palette(
+    val background: Int,
+    val surface: Int,
+    val text: Int,
+    val muted: Int,
+    val accent: Int,
+    val divider: Int,
+    val clockLayout: Int,
+  )
 
   private companion object {
-    const val MAX_WIDGET_IMAGE_SIDE_PX = 512
     const val MISSING = "–"
     const val SCHEME = "web2widgets"
     val PLACEHOLDER = Regex("""\{\{\s*([^{}]*?)\s*\}\}""")
