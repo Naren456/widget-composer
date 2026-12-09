@@ -240,12 +240,28 @@ internal object WidgetSpecValidator {
     if (host.all { it.isDigit() || it == '.' }) return true
 
     if (host.contains(':')) {
-      val address = host.lowercase()
-      return address == "::" || address == "::1" ||
-        address.startsWith("fc") || address.startsWith("fd") ||
-        address.startsWith("fe8") || address.startsWith("fe9") ||
-        address.startsWith("fea") || address.startsWith("feb") ||
-        address.startsWith("ff") || address.startsWith("::ffff:")
+      // A colon guarantees an IPv6 literal, so this parse cannot trigger DNS.
+      val bytes = runCatching { java.net.InetAddress.getByName(host).address }.getOrNull()
+        ?: return true
+      if (bytes.size == 4) {
+        // Some runtimes normalize IPv4-mapped IPv6 literals to Inet4Address.
+        return isPrivateAddress(bytes.joinToString(".") { (it.toInt() and 0xff).toString() })
+      }
+      if (bytes.size != 16) return true
+
+      val allZero = bytes.all { it.toInt() == 0 }
+      val loopback = bytes.take(15).all { it.toInt() == 0 } && bytes[15].toInt() == 1
+      val first = bytes[0].toInt() and 0xff
+      val second = bytes[1].toInt() and 0xff
+      val uniqueLocal = (first and 0xfe) == 0xfc
+      val linkLocal = first == 0xfe && (second and 0xc0) == 0x80
+      val multicast = first == 0xff
+      val ipv4Mapped = bytes.take(10).all { it.toInt() == 0 } &&
+        bytes[10].toInt() == 0 && bytes[11].toInt() == 0xff
+      if (ipv4Mapped) {
+        return isPrivateAddress(bytes.drop(12).joinToString(".") { (it.toInt() and 0xff).toString() })
+      }
+      return allZero || loopback || uniqueLocal || linkLocal || multicast
     }
     return false
   }
