@@ -70,7 +70,7 @@ internal class WidgetRenderer(
       setInt(R.id.wr_refresh, "setColorFilter", palette.accent)
       setOnClickPendingIntent(R.id.wr_refresh, refreshWidget())
     })
-    root.addView(R.id.wr_content, node(spec.getJSONObject("root"), inRow = false, transparentRoot = transparentCanvas))
+    root.addView(R.id.wr_content, node(WidgetRenderNode.fromJson(spec.getJSONObject("root")), inRow = false, transparentRoot = transparentCanvas))
     if (sample) {
       root.addView(R.id.wr_content, spacer(6, inRow = false))
       root.addView(R.id.wr_content, text("Sample data · connect GitHub in the app", "caption"))
@@ -85,9 +85,10 @@ internal class WidgetRenderer(
     return PendingIntent.getBroadcast(context, requestCode(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
   }
 
-  private fun node(node: JSONObject, inRow: Boolean, transparentRoot: Boolean = false): RemoteViews =
-    when (node.optString("type")) {
-      "column", "row" -> container(node, transparentRoot)
+  private fun node(model: WidgetRenderNode, inRow: Boolean, transparentRoot: Boolean = false): RemoteViews {
+    val node = model.spec
+    return when (model.type) {
+      "column", "row" -> container(model, transparentRoot)
       "text" -> text(template(node.optString("text"), data), if (node.optString("weight") == "bold") "title" else node.optString("style", "body"), node.optString("weight")).apply {
         val defaultSize = when (node.optString("style", "body")) { "title" -> 17; "caption" -> 10; else -> 14 }
         setTextViewTextSize(R.id.wr_text, TypedValue.COMPLEX_UNIT_SP, node.optInt("fontSizeDp", defaultSize).coerceIn(10, 32).toFloat())
@@ -109,11 +110,12 @@ internal class WidgetRenderer(
       "chip" -> badge(node.optString("label"), if (node.optBoolean("isSelected", false)) "info" else "neutral")
       "shape" -> shape(node)
       "badge" -> badge(node.optString("label"), node.optString("tone"))
-      // Unknown types come from a newer schema: skip them rather than fail the whole widget.
       else -> RemoteViews(pkg, R.layout.wr_spacer_4)
     }
+  }
 
-  private fun container(node: JSONObject, transparentRoot: Boolean): RemoteViews {
+  private fun container(model: WidgetRenderNode, transparentRoot: Boolean): RemoteViews {
+    val node = model.spec
     val isRow = node.optString("type") == "row"
     val views = RemoteViews(pkg, if (isRow) R.layout.wr_row else R.layout.wr_column)
     val gap = node.optInt("gap", 0)
@@ -122,10 +124,9 @@ internal class WidgetRenderer(
       val padding = (node.optInt("paddingDp", 8).coerceIn(0, 24) * context.resources.displayMetrics.density).toInt()
       views.setViewPadding(R.id.wr_container, padding, padding, padding, padding)
     }
-    val children = node.optJSONArray("children") ?: JSONArray()
-    for (i in 0 until children.length()) {
+    for (i in model.children.indices) {
       if (i > 0 && gap > 0) views.addView(R.id.wr_container, spacer(gap, isRow))
-      views.addView(R.id.wr_container, node(children.getJSONObject(i), isRow))
+      views.addView(R.id.wr_container, node(model.children[i], isRow))
     }
     return views
   }
