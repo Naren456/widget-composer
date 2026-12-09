@@ -81,6 +81,9 @@ internal object WidgetSpecValidator {
     }
 
     validateNode(root, "$.spec.root", 1, schemaVersion, intArrayOf(0), errors, warnings)
+    if (dataSources != null) {
+      validateSemantics(root, dataSources, errors)
+    }
     return Result(errors, warnings)
   }
 
@@ -195,11 +198,208 @@ internal object WidgetSpecValidator {
   private fun isHexColor(value: Any?): Boolean =
     value is String && Regex("^#[0-9a-fA-F]{6}$").matches(value)
 
+  /**
+   * Public web data sources must match the backend contract: HTTPS only, no
+   * credentials or custom ports, and no loopback/private/link-local destinations.
+   * The validator intentionally does not perform DNS lookups.
+   */
   private fun isHttpUrl(value: Any?): Boolean {
     if (value !is String || value.length > 2048) return false
-    val uri = Uri.parse(value)
-    return (uri.scheme == "http" || uri.scheme == "https") && !uri.host.isNullOrBlank()
+    return runCatching {
+      val uri = java.net.URI(value)
+      if (!uri.scheme.equals("https", ignoreCase = true)) return@runCatching false
+      if (uri.userInfo != null || uri.port !in setOf(-1, 443)) return@runCatching false
+      val rawAuthority = uri.rawAuthority ?: return@runCatching false
+      if (rawAuthority.contains("@")) return@runCatching false
+
+      val rawHost = uri.host ?: return@runCatching false
+      val host = rawHost.trim('[', ']').lowercase().removeSuffix(".")
+      if (host.isBlank()) return@runCatching false
+      if (host == "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) {
+        return@runCatching false
+      }
+      !isPrivateAddress(host)
+    }.getOrDefault(false)
   }
+
+  private fun isPrivateAddress(host: String): Boolean {
+    val ipv4Parts = host.split(".")
+    if (ipv4Parts.size == 4 && ipv4Parts.all { it.isNotEmpty() && it.all(Char::isDigit) }) {
+      val octets = ipv4Parts.mapNotNull { it.toIntOrNull() }
+      if (octets.size != 4 || octets.any { it !in 0..255 }) return true
+      val first = octets[0]
+      val second = octets[1]
+      return first == 0 || first == 10 || first == 127 || first >= 224 ||
+        (first == 169 && second == 254) ||
+        (first == 172 && second in 16..31) ||
+        (first == 192 && second == 0) ||
+        (first == 192 && second == 168)
+    }
+
+    // Reject ambiguous numeric host spellings instead of allowing URL parsers to
+    // reinterpret forms such as 127.1 or an integer-encoded IPv4 address.
+    if (host.all { it.isDigit() || it == '.' }) return true
+
+    if (host.contains(':')) {
+      val address = host.lowercase()
+      return address == "::" || address == "::1" ||
+        address.startsWith("fc") || address.startsWith("fd") ||
+        address.startsWith("fe8") || address.startsWith("fe9") ||
+        address.startsWith("fea") || address.startsWith("feb") ||
+        address.startsWith("ff") || address.startsWith("::ffff:")
+    }
+    return false
+  }
+
+  private data class ParsedBinding(
+    val sourceId: String,
+    val itemIndex: Int? = null,
+    val field: String? = null,
+  )
+
+  private val bindingPattern = Regex(
+    """^([a-z][a-z0-9_]{0,23})\\.(?:count|items\\[(\\d{1,2})\\]\\.(title|url|repo|number|author|updatedAt|imageUrl|summary|publishedAt|sourceName))$"""
+  )
+  private val placeholderPattern = Regex("""\\{\\{\\s*([^{}]*?)\\s*\\}\\}""")
+  private val assetBindingPattern = Regex(
+    """^asset_[0-9a-f-]{36}$""",
+    RegexOption.IGNORE_CASE,
+  )
+
+  /**
+   * Validates the data-flow graph as well as JSON structure. A structurally valid
+   * binding can still point at a missing source, the wrong field, or an unused source.
+   */
+  private fun validateSemantics(
+    root: JSONObject,
+    dataSources: JSONArray,
+    errors: MutableList<Issue>,
+  ) {
+    val sources = linkedMapOf<String, JSONObject>()
+    for (index in 0 until dataSources.length()) {
+      val source = dataSources.optJSONObject(index) ?: continue
+      val id = source.optString("id")
+      if (id.isNotBlank() && !sources.containsKey(id)) sources[id] = source
+    }
+    val usedSources = mutableSetOf<String>()
+
+    fun issue(code: String, path: String, message: String) {
+      errors += Issue(code, path, message)
+    }
+
+    fun parseBinding(raw: String, path: String): ParsedBinding? {
+      val match = bindingPattern.matchEntire(raw.trim())
+      if (match == null) {
+        issue("INVALID_BINDING", path, "Expected <source>.count or <source>.items[i].<supported field>.")
+        return null
+      }
+      val sourceId = match.groupValues[1]
+      val source = sources[sourceId]
+      if (source == null) {
+        issue("UNDECLARED_DATA_SOURCE", path, "Binding uses undeclared data source \\"$sourceId\\".")
+      } else {
+        usedSources += sourceId
+      }
+      val index = match.groupValues[2].takeIf(String::isNotEmpty)?.toIntOrNull()
+      val field = match.groupValues[3].takeIf(String::isNotEmpty)
+      if (index != null && index > MAX_ITEM_INDEX) {
+        issue("BINDING_INDEX_OUT_OF_RANGE", path, "Item index must be between 0 and $MAX_ITEM_INDEX.")
+      }
+      return ParsedBinding(sourceId, index, field)
+    }
+
+    fun checkBinding(
+      raw: String,
+      path: String,
+      urlOnly: Boolean = false,
+      imageOnly: Boolean = false,
+      numericOnly: Boolean = false,
+    ): ParsedBinding? {
+      val binding = parseBinding(raw, path) ?: return null
+      if (urlOnly && (binding.itemIndex == null || binding.field != "url")) {
+        issue("INVALID_URL_BINDING", path, "URL actions must bind to <source>.items[i].url.")
+      }
+      if (numericOnly && binding.itemIndex != null && binding.field != "number") {
+        issue("INVALID_NUMERIC_BINDING", path, "Numeric values must bind to <source>.count or <source>.items[i].number.")
+      }
+      if (imageOnly) {
+        if (binding.itemIndex == null || binding.field != "imageUrl") {
+          issue("INVALID_IMAGE_BINDING", path, "Images must bind to <source>.items[i].imageUrl.")
+        } else {
+          val source = sources[binding.sourceId]
+          if (source != null && source.optString("connector") !in setOf("website", "news")) {
+            issue("INVALID_IMAGE_SOURCE", path, "Images are only supported by website and news data sources.")
+          }
+        }
+      }
+      return binding
+    }
+
+    fun checkTemplate(raw: String, path: String) {
+      placeholderPattern.findAll(raw).forEach { match ->
+        checkBinding(match.groupValues[1].trim(), path)
+      }
+    }
+
+    fun visit(node: JSONObject, path: String, depth: Int) {
+      when (node.optString("type")) {
+        "column", "row" -> {
+          val children = node.optJSONArray("children") ?: return
+          for (index in 0 until children.length()) {
+            val child = children.optJSONObject(index) ?: continue
+            visit(child, "$path.children[$index]", depth + 1)
+          }
+        }
+        "text" -> checkTemplate(node.optString("text"), "$path.text")
+        "image" -> {
+          val source = node.optString("source")
+          if (!assetBindingPattern.matches(source)) checkBinding(source, "$path.source", imageOnly = true)
+        }
+        "link" -> checkBinding(node.optString("urlBinding"), "$path.urlBinding", urlOnly = true)
+        "metric" -> checkBinding(node.optString("valueBinding"), "$path.valueBinding")
+        "progress" -> checkBinding(node.optString("valueBinding"), "$path.valueBinding", numericOnly = true)
+        "list" -> {
+          val sourceId = node.optString("source")
+          if (sources.containsKey(sourceId)) usedSources += sourceId
+          else issue("UNDECLARED_DATA_SOURCE", "$path.source", "List uses undeclared data source \\"$sourceId\\".")
+        }
+        "streak_chart" -> {
+          val sourceId = node.optString("source")
+          val source = sources[sourceId]
+          if (source == null) {
+            issue("UNDECLARED_DATA_SOURCE", "$path.source", "Streak chart uses undeclared data source \\"$sourceId\\".")
+          } else {
+            usedSources += sourceId
+            if (source.optString("connector") != "github" || source.optString("query") != "contribution_streak") {
+              issue("INVALID_STREAK_SOURCE", "$path.source", "streak_chart requires a GitHub contribution_streak data source.")
+            }
+          }
+          if (depth > 2) issue("STREAK_DEPTH_EXCEEDED", path, "streak_chart must not be nested deeper than 2 levels.")
+        }
+        "slider" -> {
+          val binding = parseBinding(node.optString("valueBinding"), "$path.valueBinding")
+          if (binding != null && binding.itemIndex != null && binding.field !in setOf("number", "count")) {
+            issue("INVALID_SLIDER_BINDING", "$path.valueBinding", "Slider values must use a numeric data field.")
+          }
+        }
+        "button" -> {
+          checkTemplate(node.optString("label"), "$path.label")
+          val action = node.optJSONObject("action")
+          if (action?.optString("type") == "open_url") {
+            checkBinding(action.optString("urlBinding"), "$path.action.urlBinding", urlOnly = true)
+          }
+        }
+        "badge" -> checkTemplate(node.optString("label"), "$path.label")
+      }
+    }
+
+    visit(root, "$.spec.root", 1)
+    sources.keys.filterNot(usedSources::contains).forEach { id ->
+      issue("UNUSED_DATA_SOURCE", "$.spec.dataSources", "Data source \\"$id\\" is never used.")
+    }
+  }
+
+  private const val MAX_ITEM_INDEX = 19
 
   private fun validateNode(
     node: JSONObject,
