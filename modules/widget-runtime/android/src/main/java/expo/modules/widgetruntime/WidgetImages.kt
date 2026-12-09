@@ -23,7 +23,7 @@ internal fun decodeImages(root: JSONObject?, data: JSONObject?, backgroundAssetI
       val index = match.groupValues[2].toIntOrNull() ?: return@mapNotNull null
       data?.optJSONObject(match.groupValues[1])?.optJSONArray("items")?.optJSONObject(index)?.optString("imageData")
     }?.takeIf(String::isNotBlank) ?: return@mapNotNull null
-    decodeImage(encoded)?.let { bitmap -> binding to bitmap }
+    decodeWidgetImage(encoded)?.let { bitmap -> binding to bitmap }
   }.toMap()
 }
 
@@ -37,7 +37,7 @@ private fun collectImageBindings(node: JSONObject?, found: MutableSet<String>) {
   }
 }
 
-private fun decodeImage(encoded: String): Bitmap? {
+internal fun decodeWidgetImage(encoded: String): Bitmap? {
   if (encoded.length > 700_000) return null
   return runCatching {
     val bytes = Base64.decode(encoded, Base64.DEFAULT)
