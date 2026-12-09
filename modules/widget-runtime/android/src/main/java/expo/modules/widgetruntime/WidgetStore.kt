@@ -246,7 +246,7 @@ internal class WidgetStore(context: Context) {
           "widgetId" to widgetId,
           "deviceId" to deviceId(),
           "platformWidgetId" to appWidgetId,
-          "renderer" to "android-remoteviews-v1",
+          "renderer" to "android-glance-v1",
         )
       }
     }

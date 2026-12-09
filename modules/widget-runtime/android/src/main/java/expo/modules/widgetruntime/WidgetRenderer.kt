@@ -4,10 +4,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
-import android.content.res.Configuration
 import android.os.Build
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -15,10 +13,10 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import android.net.Uri
-import android.util.Base64
 import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
+import androidx.compose.ui.graphics.toArgb
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -53,7 +51,7 @@ internal class WidgetRenderer(
     root.setInt(R.id.wr_root, "setBackgroundColor", if (transparentCanvas) Color.TRANSPARENT else palette.background)
     val backgroundAssetId = presentation?.optString("backgroundImageAssetId")?.takeIf { !transparentCanvas && it.isNotBlank() && it != "null" }
     val backgroundItem = backgroundAssetId?.let { data?.optJSONObject("asset_$it")?.optJSONArray("items")?.optJSONObject(0) }
-    val backgroundBitmap = backgroundItem?.optString("imageData")?.takeIf { it.isNotBlank() }?.let(::decodeImage)
+    val backgroundBitmap = backgroundItem?.optString("imageData")?.takeIf { it.isNotBlank() }?.let(::decodeWidgetImage)
     if (backgroundBitmap != null) {
       root.setViewVisibility(R.id.wr_background, View.VISIBLE)
       root.setImageViewBitmap(R.id.wr_background, backgroundBitmap)
@@ -72,7 +70,7 @@ internal class WidgetRenderer(
       setInt(R.id.wr_refresh, "setColorFilter", palette.accent)
       setOnClickPendingIntent(R.id.wr_refresh, refreshWidget())
     })
-    root.addView(R.id.wr_content, node(spec.getJSONObject("root"), inRow = false, transparentRoot = transparentCanvas))
+    root.addView(R.id.wr_content, node(WidgetRenderNode.fromJson(spec.getJSONObject("root")), inRow = false, transparentRoot = transparentCanvas))
     if (sample) {
       root.addView(R.id.wr_content, spacer(6, inRow = false))
       root.addView(R.id.wr_content, text("Sample data · connect GitHub in the app", "caption"))
@@ -87,10 +85,11 @@ internal class WidgetRenderer(
     return PendingIntent.getBroadcast(context, requestCode(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
   }
 
-  private fun node(node: JSONObject, inRow: Boolean, transparentRoot: Boolean = false): RemoteViews =
-    when (node.optString("type")) {
-      "column", "row" -> container(node, transparentRoot)
-      "text" -> text(template(node.optString("text")), if (node.optString("weight") == "bold") "title" else node.optString("style", "body"), node.optString("weight")).apply {
+  private fun node(model: WidgetRenderNode, inRow: Boolean, transparentRoot: Boolean = false): RemoteViews {
+    val node = model.spec
+    return when (model.type) {
+      "column", "row" -> container(model, transparentRoot)
+      "text" -> text(template(node.optString("text"), data), if (node.optString("weight") == "bold") "title" else node.optString("style", "body"), node.optString("weight")).apply {
         val defaultSize = when (node.optString("style", "body")) { "title" -> 17; "caption" -> 10; else -> 14 }
         setTextViewTextSize(R.id.wr_text, TypedValue.COMPLEX_UNIT_SP, node.optInt("fontSizeDp", defaultSize).coerceIn(10, 32).toFloat())
         setTextColor(R.id.wr_text, when (node.optString("colorToken")) { "accent" -> palette.accent; "muted" -> palette.muted; else -> palette.text })
@@ -111,23 +110,23 @@ internal class WidgetRenderer(
       "chip" -> badge(node.optString("label"), if (node.optBoolean("isSelected", false)) "info" else "neutral")
       "shape" -> shape(node)
       "badge" -> badge(node.optString("label"), node.optString("tone"))
-      // Unknown types come from a newer schema: skip them rather than fail the whole widget.
       else -> RemoteViews(pkg, R.layout.wr_spacer_4)
     }
+  }
 
-  private fun container(node: JSONObject, transparentRoot: Boolean): RemoteViews {
-    val isRow = node.optString("type") == "row"
+  private fun container(model: WidgetRenderNode, transparentRoot: Boolean): RemoteViews {
+    val specNode = model.spec
+    val isRow = specNode.optString("type") == "row"
     val views = RemoteViews(pkg, if (isRow) R.layout.wr_row else R.layout.wr_column)
-    val gap = node.optInt("gap", 0)
-    if (node.optBoolean("surface", false) && !transparentRoot) {
+    val gap = specNode.optInt("gap", 0)
+    if (specNode.optBoolean("surface", false) && !transparentRoot) {
       views.setInt(R.id.wr_container, "setBackgroundColor", palette.surface)
-      val padding = (node.optInt("paddingDp", 8).coerceIn(0, 24) * context.resources.displayMetrics.density).toInt()
+      val padding = (specNode.optInt("paddingDp", 8).coerceIn(0, 24) * context.resources.displayMetrics.density).toInt()
       views.setViewPadding(R.id.wr_container, padding, padding, padding, padding)
     }
-    val children = node.optJSONArray("children") ?: JSONArray()
-    for (i in 0 until children.length()) {
+    for (i in model.children.indices) {
       if (i > 0 && gap > 0) views.addView(R.id.wr_container, spacer(gap, isRow))
-      views.addView(R.id.wr_container, node(children.getJSONObject(i), isRow))
+      views.addView(R.id.wr_container, node(model.children[i], isRow))
     }
     return views
   }
@@ -146,14 +145,14 @@ internal class WidgetRenderer(
   }
 
   private fun metric(node: JSONObject) = RemoteViews(pkg, R.layout.wr_metric).apply {
-    setTextViewText(R.id.wr_metric_value, resolve(node.optString("valueBinding")) ?: MISSING)
+    setTextViewText(R.id.wr_metric_value, resolve(data, node.optString("valueBinding")) ?: MISSING)
     setTextColor(R.id.wr_metric_value, palette.accent)
     setTextViewText(R.id.wr_metric_label, node.optString("label"))
     setTextColor(R.id.wr_metric_label, palette.muted)
   }
 
   private fun progress(node: JSONObject): RemoteViews {
-    val value = resolve(node.optString("valueBinding"))?.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+    val value = resolve(data, node.optString("valueBinding"))?.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
     val max = node.optInt("maxValue", 100).coerceAtLeast(1)
     val width = node.optInt("widthDp", 128).coerceIn(50, 240)
     val height = node.optInt("heightDp", 7).coerceIn(3, 16)
@@ -176,7 +175,7 @@ internal class WidgetRenderer(
   private fun slider(node: JSONObject): RemoteViews {
     val min = node.optInt("minValue", 0)
     val max = node.optInt("maxValue", 100).coerceAtLeast(min + 1)
-    val value = resolve(node.optString("valueBinding"))?.toDoubleOrNull()?.toInt()?.coerceIn(min, max) ?: min
+    val value = resolve(data, node.optString("valueBinding"))?.toDoubleOrNull()?.toInt()?.coerceIn(min, max) ?: min
     val width = 128
     val height = 7
     return RemoteViews(pkg, R.layout.wr_progress).apply {
@@ -293,7 +292,7 @@ internal class WidgetRenderer(
     item ?: return text(node.optString("alt", "Image unavailable"), "caption")
     val encoded = item.optString("imageData").takeIf { it.isNotBlank() }
       ?: return text(node.optString("alt", "Image unavailable"), "caption")
-    val bitmap = decodeImage(encoded) ?: return text(node.optString("alt", "Image unavailable"), "caption")
+    val bitmap = decodeWidgetImage(encoded) ?: return text(node.optString("alt", "Image unavailable"), "caption")
     val radius = node.optInt("radiusDp", 8).coerceIn(0, 24)
     val renderedBitmap = if (radius > 0) roundImage(bitmap, radius, node.optInt("widthDp", 48).coerceIn(24, 240)) else bitmap
     return RemoteViews(pkg, if (node.optString("fit") == "contain") R.layout.wr_image_contain else R.layout.wr_image).apply {
@@ -320,45 +319,13 @@ internal class WidgetRenderer(
 
   private fun link(node: JSONObject): RemoteViews {
     val views = text(node.optString("label"), "body")
-    val url = safeUrl(resolve(node.optString("urlBinding")))
+    val url = safeUrl(resolve(data, node.optString("urlBinding")))
     views.setTextColor(R.id.wr_text, palette.accent)
     if (url != null) {
       views.setContentDescription(R.id.wr_text, "Open ${node.optString("label")}")
       views.setOnClickPendingIntent(R.id.wr_text, openUrl(url))
     }
     return views
-  }
-
-  private fun decodeImage(encoded: String): Bitmap? {
-    // The API caps downloaded images at 512 KB (about 683 KB of base64). Decode
-    // bounds first and retain up to 512 px so large widget images stay sharp.
-    if (encoded.length > 700_000) return null
-    return runCatching {
-      val bytes = Base64.decode(encoded, Base64.DEFAULT)
-      val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-      BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-      if (bounds.outWidth <= 0 || bounds.outHeight <= 0 || bounds.outWidth > 10_000 || bounds.outHeight > 10_000) {
-        null
-      } else {
-        var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1024) sample *= 2
-        val options = BitmapFactory.Options().apply { inSampleSize = sample }
-        val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-        if (decoded == null || maxOf(decoded.width, decoded.height) <= MAX_WIDGET_IMAGE_SIDE_PX) {
-          decoded
-        } else {
-          val scale = MAX_WIDGET_IMAGE_SIDE_PX.toFloat() / maxOf(decoded.width, decoded.height)
-          val scaled = Bitmap.createScaledBitmap(
-            decoded,
-            (decoded.width * scale).toInt().coerceAtLeast(1),
-            (decoded.height * scale).toInt().coerceAtLeast(1),
-            true,
-          )
-          if (scaled !== decoded) decoded.recycle()
-          scaled
-        }
-      }
-    }.getOrNull()
   }
 
   private fun clock(node: JSONObject) = RemoteViews(pkg, palette.clockLayout).apply {
@@ -433,7 +400,7 @@ internal class WidgetRenderer(
   }
 
   private fun button(node: JSONObject) = RemoteViews(pkg, R.layout.wr_button).apply {
-    setTextViewText(R.id.wr_button, template(node.optString("label")))
+    setTextViewText(R.id.wr_button, template(node.optString("label"), data))
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
       setTextColor(R.id.wr_button, materialOnColor(palette.accent))
       setColorStateList(R.id.wr_button, "setBackgroundTintList", ColorStateList.valueOf(palette.accent))
@@ -442,7 +409,7 @@ internal class WidgetRenderer(
     }
     val action = node.optJSONObject("action")
     val intent = when (action?.optString("type")) {
-      "open_url" -> safeUrl(resolve(action.optString("urlBinding")))?.let { openUrl(it) }
+      "open_url" -> safeUrl(resolve(data, action.optString("urlBinding")))?.let { openUrl(it) }
       "open_app" -> openApp()
       "refresh" -> refreshWidget()
       "lock_screen" -> lockScreenAction()
@@ -460,22 +427,6 @@ internal class WidgetRenderer(
       else -> R.layout.wr_spacer_32
     }
     return RemoteViews(pkg, layout)
-  }
-
-  /** Fills `{{binding}}` placeholders; anything unresolved shows as a dash. */
-  private fun template(text: String): String = PLACEHOLDER.replace(text) { resolve(it.groupValues[1].trim()) ?: MISSING }
-
-  /** `<source>.count` or `<source>.items[i].<field>` against the stored data. */
-  private fun resolve(binding: String?): String? {
-    val m = binding?.let { BINDING.matchEntire(it) } ?: return null
-    val source = data?.optJSONObject(m.groupValues[1]) ?: return null
-    if (m.groupValues[2].isEmpty()) return if (source.has("count")) source.optInt("count").toString() else null
-    val item = source.optJSONArray("items")?.optJSONObject(m.groupValues[2].toInt()) ?: return null
-    return item.opt(m.groupValues[3])?.toString()
-  }
-
-  private fun safeUrl(url: String?): String? = url?.takeIf {
-    it.startsWith("https://") && Uri.parse(it).host?.isNotBlank() == true
   }
 
   private fun openUrl(url: String): PendingIntent {
@@ -500,32 +451,37 @@ internal class WidgetRenderer(
   /** Request codes must differ per click target, or Android merges the PendingIntents. */
   private fun requestCode() = appWidgetId * 1000 + nextRequestCode++
 
+  /** RemoteViews consumes ARGB ints; resolve the palette through the same source as Glance. */
   private fun paletteFor(theme: String, fontFamily: String, custom: JSONObject?): Palette {
-    val night = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-    val dark = theme == "dark" || (theme == "system" && night)
-    val defaults = if (dark) listOf("#141218", "#211F26", "#E6E1E5", "#CAC4D0", "#D0BCFF", "#938F99")
-      else listOf("#FEF7FF", "#F7F2FA", "#1D1B20", "#49454F", "#6750A4", "#79747E")
-    fun value(key: String, index: Int): Int {
-      val candidate = custom?.optString(key)
-      val hex = candidate?.takeIf { it.matches(Regex("^#[0-9a-fA-F]{6}$")) } ?: defaults[index]
-      return Color.parseColor(hex)
-    }
-    return Palette(value("background", 0), value("surface", 1), value("text", 2), value("muted", 3), value("accent", 4), value("border", 5), clockLayout(fontFamily))
+    val resolved = WidgetPalette.from(context, theme, fontFamily, custom)
+    return Palette(
+      resolved.background.toArgb(),
+      resolved.surface.toArgb(),
+      resolved.text.toArgb(),
+      resolved.muted.toArgb(),
+      resolved.accent.toArgb(),
+      resolved.divider.toArgb(),
+      when (fontFamily) {
+        "serif" -> R.layout.wr_clock_serif
+        "monospace" -> R.layout.wr_clock_monospace
+        else -> R.layout.wr_clock
+      },
+    )
   }
 
-  private fun clockLayout(fontFamily: String) = when (fontFamily) {
-    "serif" -> R.layout.wr_clock_serif
-    "monospace" -> R.layout.wr_clock_monospace
-    else -> R.layout.wr_clock
-  }
-
-  private data class Palette(val background: Int, val surface: Int, val text: Int, val muted: Int, val accent: Int, val divider: Int, val clockLayout: Int)
+  private data class Palette(
+    val background: Int,
+    val surface: Int,
+    val text: Int,
+    val muted: Int,
+    val accent: Int,
+    val divider: Int,
+    val clockLayout: Int,
+  )
 
   private companion object {
-    const val MAX_WIDGET_IMAGE_SIDE_PX = 512
     const val MISSING = "–"
     const val SCHEME = "web2widgets"
-    val PLACEHOLDER = Regex("""\{\{\s*([^{}]*?)\s*\}\}""")
     val BINDING = Regex("""^([a-z][a-z0-9_]{0,23})\.(?:count|items\[(\d{1,2})\]\.(title|url|repo|number|author|updatedAt|imageUrl|summary|publishedAt|sourceName))$""")
     val ASSET_BINDING = Regex("""^asset_[0-9a-f-]{36}$""", RegexOption.IGNORE_CASE)
   }
