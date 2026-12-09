@@ -80,7 +80,7 @@ internal object WidgetSpecValidator {
       return Result(errors, warnings)
     }
 
-    validateNode(root, "$.spec.root", 0, schemaVersion, intArrayOf(0), errors, warnings)
+    validateNode(root, "$.spec.root", 1, schemaVersion, intArrayOf(0), errors, warnings)
     return Result(errors, warnings)
   }
 
