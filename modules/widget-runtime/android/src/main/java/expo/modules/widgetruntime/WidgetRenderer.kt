@@ -151,7 +151,7 @@ internal class WidgetRenderer(
   }
 
   private fun progress(node: JSONObject): RemoteViews {
-    val value = resolve(node.optString("valueBinding"))?.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+    val value = resolve(data, node.optString("valueBinding"))?.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
     val max = node.optInt("maxValue", 100).coerceAtLeast(1)
     val width = node.optInt("widthDp", 128).coerceIn(50, 240)
     val height = node.optInt("heightDp", 7).coerceIn(3, 16)
@@ -174,7 +174,7 @@ internal class WidgetRenderer(
   private fun slider(node: JSONObject): RemoteViews {
     val min = node.optInt("minValue", 0)
     val max = node.optInt("maxValue", 100).coerceAtLeast(min + 1)
-    val value = resolve(node.optString("valueBinding"))?.toDoubleOrNull()?.toInt()?.coerceIn(min, max) ?: min
+    val value = resolve(data, node.optString("valueBinding"))?.toDoubleOrNull()?.toInt()?.coerceIn(min, max) ?: min
     val width = 128
     val height = 7
     return RemoteViews(pkg, R.layout.wr_progress).apply {
