@@ -3,18 +3,17 @@ import { useEffect, useState } from "react";
 import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SymbolView } from "expo-symbols";
 
-import type { WidgetDataMap } from "@/client/api";
+import { previewData, type WidgetDataMap } from "@/client/api";
 import { SpecPreview } from "@/components/widget-preview/spec-preview";
 import { Screen } from "@/components/ui/screen";
 import { addToHomeScreen } from "@/features/home-screen/home-screen-widgets";
 import { PREBUILT_WIDGETS, type PrebuiltWidgetTemplate } from "@/features/prebuilt-widgets";
-import { previewData } from "@/client/api";
 import { colors, radius, spacing, typography } from "@/theme/tokens";
 import { homeScreenWidgets } from "../../modules/widget-runtime";
 
 export default function TemplatesScreen() {
   const [addingId, setAddingId] = useState<string | null>(null);
-  const [previewDataById, setPreviewDataById] = useState<Record<string, WidgetDataMap | null>>({});
+  const [previewDataById, setPreviewDataById] = useState<Record<string, { data: WidgetDataMap; sample: boolean }>>({});
 
   useEffect(() => {
     let active = true;
@@ -22,7 +21,7 @@ export default function TemplatesScreen() {
     void Promise.all(connectedTemplates.map(async (template) => {
       const result = await previewData(template.spec);
       if (active && result.ok) {
-        setPreviewDataById((current) => ({ ...current, [template.id]: result.data.data }));
+        setPreviewDataById((current) => ({ ...current, [template.id]: { data: result.data.data, sample: result.data.sample } }));
       }
     }));
     return () => {
@@ -43,7 +42,7 @@ export default function TemplatesScreen() {
       const outcome = await addToHomeScreen(
         template.spec,
         undefined,
-        cachedPreview ? { data: cachedPreview, sample: false } : undefined,
+        cachedPreview ? { data: cachedPreview.data, sample: cachedPreview.sample } : undefined,
       );
 
       switch (outcome.kind) {
@@ -112,7 +111,7 @@ export default function TemplatesScreen() {
                 </View>
               </View>
 
-              <SpecPreview spec={template.spec} data={previewDataById[template.id] ?? null} />
+              <SpecPreview spec={template.spec} data={previewDataById[template.id]?.data ?? null} />
 
               <Text style={styles.requirement}>{template.requirement}</Text>
               <Pressable
