@@ -15,7 +15,7 @@ internal data class WidgetRenderNode(
   val children: List<WidgetRenderNode>,
 ) {
   companion object {
-    fun fromJson(root: JSONObject): WidgetRenderNode = parse(root, 0, intArrayOf(0))
+    fun fromJson(root: JSONObject): WidgetRenderNode = parse(root, 1, intArrayOf(0))
 
     private fun parse(node: JSONObject, depth: Int, count: IntArray): WidgetRenderNode {
       require(depth <= MAX_DEPTH) { "WidgetSpec tree exceeds $MAX_DEPTH levels." }
