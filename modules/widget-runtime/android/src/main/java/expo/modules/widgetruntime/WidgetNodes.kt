@@ -63,7 +63,7 @@ internal fun WidgetNodeView(
           .padding(if (compact) spec.optInt("paddingDp", 8).coerceIn(0, 12).dp else spec.optInt("paddingDp", 12).coerceIn(0, 24).dp)
       }
       Column(modifier = modifier) {
-        for (index in children.indices.take(10)) {
+        for (index in children.indices.take(12)) {
           if (index > 0) Spacer(GlanceModifier.height(if (compact) spec.optInt("gap", 0).coerceIn(0, 8).dp else spec.optInt("gap", 0).coerceIn(0, 64).dp))
           WidgetNodeView(children[index], data, images, palette, context, homeIntent, widgetId, compact)
         }
@@ -77,7 +77,7 @@ internal fun WidgetNodeView(
           .padding(if (compact) spec.optInt("paddingDp", 8).coerceIn(0, 12).dp else spec.optInt("paddingDp", 12).coerceIn(0, 24).dp)
       }
       Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-        for (index in children.indices.take(10)) {
+        for (index in children.indices.take(12)) {
           if (index > 0) Spacer(GlanceModifier.width(if (compact) spec.optInt("gap", 0).coerceIn(0, 8).dp else spec.optInt("gap", 0).coerceIn(0, 64).dp))
           WidgetNodeView(children[index], data, images, palette, context, homeIntent, widgetId, compact)
         }
