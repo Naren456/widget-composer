@@ -224,6 +224,8 @@ internal object WidgetSpecValidator {
   private fun isPrivateAddress(host: String): Boolean {
     val ipv4Parts = host.split(".")
     if (ipv4Parts.size == 4 && ipv4Parts.all { it.isNotEmpty() && it.all(Char::isDigit) }) {
+      // Reject leading-zero octets: WHATWG URL parsers can interpret them as octal.
+      if (ipv4Parts.any { it.length > 1 && it.startsWith('0') }) return true
       val octets = ipv4Parts.mapNotNull { it.toIntOrNull() }
       if (octets.size != 4 || octets.any { it !in 0..255 }) return true
       val first = octets[0]
@@ -236,8 +238,9 @@ internal object WidgetSpecValidator {
     }
 
     // Reject ambiguous numeric host spellings instead of allowing URL parsers to
-    // reinterpret forms such as 127.1 or an integer-encoded IPv4 address.
-    if (host.all { it.isDigit() || it == '.' }) return true
+    // reinterpret forms such as 127.1, 0x7f.1, or integer-encoded IPv4 addresses.
+    val numericHost = Regex("""(?i)^(?:0x[0-9a-f]+|[0-9]+)(?:\\.(?:0x[0-9a-f]+|[0-9]+)){0,3}$""")
+    if (numericHost.matches(host)) return true
 
     if (host.contains(':')) {
       // A colon guarantees an IPv6 literal, so this parse cannot trigger DNS.
