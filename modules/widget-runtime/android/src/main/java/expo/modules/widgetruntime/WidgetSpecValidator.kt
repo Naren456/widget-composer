@@ -258,9 +258,9 @@ internal object WidgetSpecValidator {
   )
 
   private val bindingPattern = Regex(
-    """^([a-z][a-z0-9_]{0,23})\\.(?:count|items\\[(\\d{1,2})\\]\\.(title|url|repo|number|author|updatedAt|imageUrl|summary|publishedAt|sourceName))$"""
+    """^([a-z][a-z0-9_]{0,23})\.(?:count|items\[(\d{1,2})\]\.(title|url|repo|number|author|updatedAt|imageUrl|summary|publishedAt|sourceName))$"""
   )
-  private val placeholderPattern = Regex("""\\{\\{\\s*([^{}]*?)\\s*\\}\\}""")
+  private val placeholderPattern = Regex("""\{\{\s*([^{}]*?)\s*\}\}""")
   private val assetBindingPattern = Regex(
     """^asset_[0-9a-f-]{36}$""",
     RegexOption.IGNORE_CASE,
