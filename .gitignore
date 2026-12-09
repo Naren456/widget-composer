@@ -39,6 +39,8 @@ yarn-error.*
 example
 
 # generated native folders
+**/build/
+**/.gradle/
 
 # Local environment (see .env.example)
 .env

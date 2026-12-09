@@ -115,14 +115,17 @@ internal class ComposerGlanceWidget : GlanceAppWidget() {
         } else if (invalidSchemaVersion) {
           Text("Update WidgetComposer to view this widget", style = textStyle(palette.muted, 13, FontWeight.Normal, palette.fontFamily))
         } else {
+          val root = spec.optJSONObject("root")
+          val widgetName = spec.optString("name", "Widget")
+          val showHeaderTitle = !veryCompact && !hasLeadingTitle(root, widgetName, renderData)
           Column(modifier = GlanceModifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-              if (!veryCompact) {
+              if (showHeaderTitle) {
                 Box(
                   modifier = GlanceModifier.width(4.dp).height(16.dp).background(palette.accent).cornerRadius(2.dp),
                 ) {}
                 Spacer(GlanceModifier.width(8.dp))
-                Text(spec.optString("name", "Widget"), style = textStyle(palette.text, 14, FontWeight.Medium, palette.fontFamily), maxLines = 1)
+                Text(widgetName, style = textStyle(palette.text, 14, FontWeight.Medium, palette.fontFamily), maxLines = 1)
                 Spacer(GlanceModifier.width(10.dp))
               }
               Image(
@@ -134,8 +137,9 @@ internal class ComposerGlanceWidget : GlanceAppWidget() {
                   .padding(if (compact) 7.dp else 9.dp),
               )
             }
-            Spacer(GlanceModifier.height(if (compact) 4.dp else 8.dp))
-            val root = spec.optJSONObject("root")
+            if (showHeaderTitle || !veryCompact) {
+              Spacer(GlanceModifier.height(if (compact) 4.dp else 8.dp))
+            }
             if (root != null) {
               WidgetNodeView(WidgetRenderNode.fromJson(root), renderData, images, palette, context, homeIntent, widgetId.orEmpty(), compact, transparentCanvas)
             }
@@ -190,4 +194,36 @@ private fun NewsPageButton(label: String, direction: String, sourceId: String, p
   ) {
     Text(label, style = textStyle(palette.text, 18, FontWeight.Medium, palette.fontFamily))
   }
+}
+
+
+/**
+ * Returns true when the first visible text in the widget's leading container
+ * already repeats the widget name. This prevents a second title row.
+ */
+private fun hasLeadingTitle(root: JSONObject?, widgetName: String, data: JSONObject?): Boolean {
+  if (root == null || widgetName.isBlank()) return false
+  val leadingText = findLeadingText(root) ?: return false
+  return template(leadingText.optString("text"), data)
+    .trim()
+    .equals(widgetName.trim(), ignoreCase = true)
+}
+
+private fun findLeadingText(node: JSONObject): JSONObject? {
+  when (node.optString("type")) {
+    "text" -> return node
+    "row", "column" -> {
+      val children = node.optJSONArray("children") ?: return null
+      for (index in 0 until children.length()) {
+        val child = children.optJSONObject(index) ?: continue
+        when (child.optString("type")) {
+          "spacer", "divider" -> Unit
+          "text" -> return child
+          "row", "column" -> findLeadingText(child)?.let { return it }
+          else -> return null
+        }
+      }
+    }
+  }
+  return null
 }

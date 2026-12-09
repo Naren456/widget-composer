@@ -3,11 +3,11 @@ package expo.modules.widgetruntime
 import org.json.JSONObject
 
 /**
- * Immutable, renderer-neutral view of a WidgetSpec tree.
+ * Renderer-neutral representation of a WidgetSpec tree.
  *
  * Both Glance and RemoteViews consume this exact tree, so child traversal and
  * component identity cannot drift between the primary and fallback renderers.
- * The original JSON object is retained for component-specific properties.
+ * The original JSON object is retained for component-specific properties and must be treated as read-only.
  */
 internal data class WidgetRenderNode(
   val type: String,
