@@ -16,6 +16,7 @@ internal object WidgetSpecValidator {
   private const val MAX_CHILDREN = 12
   private const val MAX_NAME_LENGTH = 40
   private const val MAX_DATA_SOURCES = 3
+  private const val MAX_SPEC_BYTES = 16_000
 
   data class Issue(val code: String, val path: String, val message: String) {
     override fun toString(): String = "$code at $path: $message"
@@ -31,6 +32,11 @@ internal object WidgetSpecValidator {
     val spec = payload.optJSONObject("spec")
     if (spec == null) {
       errors += Issue("MISSING_SPEC", "$.spec", "Expected a WidgetSpec object.")
+      return Result(errors, warnings)
+    }
+
+    if (spec.toString().toByteArray(Charsets.UTF_8).size > MAX_SPEC_BYTES) {
+      errors += Issue("SPEC_SIZE_LIMIT_EXCEEDED", "$.spec", "WidgetSpec must be at most $MAX_SPEC_BYTES UTF-8 bytes.")
       return Result(errors, warnings)
     }
 
