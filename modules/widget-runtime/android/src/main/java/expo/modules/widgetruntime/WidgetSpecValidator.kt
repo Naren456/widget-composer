@@ -1,5 +1,7 @@
 package expo.modules.widgetruntime
 
+import android.net.Uri
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -9,10 +11,11 @@ import org.json.JSONObject
  * structural validation only so historical fields remain backward compatible.
  */
 internal object WidgetSpecValidator {
-  private const val MAX_DEPTH = 8
-  private const val MAX_NODES = 64
+  private const val MAX_DEPTH = 6
+  private const val MAX_NODES = 40
   private const val MAX_CHILDREN = 12
-  private const val MAX_NAME_LENGTH = 100
+  private const val MAX_NAME_LENGTH = 40
+  private const val MAX_DATA_SOURCES = 3
 
   data class Issue(val code: String, val path: String, val message: String) {
     override fun toString(): String = "$code at $path: $message"
@@ -51,6 +54,20 @@ internal object WidgetSpecValidator {
       errors += Issue("INVALID_WIDGET_NAME", "$.spec.name", "Expected a non-empty string of at most $MAX_NAME_LENGTH characters.")
     }
 
+    val presentation = spec.optJSONObject("presentation")
+    if (presentation == null) {
+      errors += Issue("MISSING_PRESENTATION", "$.spec.presentation", "Expected a presentation object.")
+    } else {
+      validatePresentation(presentation, schemaVersion, errors)
+    }
+
+    val dataSources = spec.optJSONArray("dataSources")
+    if (dataSources == null) {
+      errors += Issue("MISSING_DATA_SOURCES", "$.spec.dataSources", "Expected a dataSources array.")
+    } else {
+      validateDataSources(dataSources, schemaVersion, errors)
+    }
+
     val root = spec.optJSONObject("root")
     if (root == null) {
       errors += Issue("MISSING_ROOT", "$.spec.root", "Expected a root component object.")
@@ -59,6 +76,117 @@ internal object WidgetSpecValidator {
 
     validateNode(root, "$.spec.root", 0, schemaVersion, intArrayOf(0), errors, warnings)
     return Result(errors, warnings)
+  }
+
+  private fun validatePresentation(
+    presentation: JSONObject,
+    schemaVersion: Int,
+    errors: MutableList<Issue>,
+  ) {
+    fun issue(key: String, message: String) {
+      errors += Issue("INVALID_PRESENTATION", "$.spec.presentation.$key", message)
+    }
+    if (presentation.optString("theme") !in setOf("light", "dark", "system")) issue("theme", "Expected light, dark, or system.")
+    val refresh = presentation.opt("refreshMinutes") as? Number
+    if (refresh == null || refresh.toDouble() % 1.0 != 0.0 || refresh.toInt() !in 15..1440) {
+      issue("refreshMinutes", "Expected an integer from 15 to 1440.")
+    }
+    if (presentation.has("fontFamily") && presentation.optString("fontFamily") !in setOf("sans", "serif", "monospace")) {
+      issue("fontFamily", "Unsupported font family.")
+    }
+    if (presentation.has("themeVariant") && presentation.optString("themeVariant") !in setOf("mui-light", "mui-dark", "light", "dark")) {
+      issue("themeVariant", "Unsupported theme variant.")
+    }
+    if (schemaVersion >= 6 && presentation.optJSONObject("palette") == null) {
+      issue("palette", "A palette is required by WidgetSpec v6 and later.")
+    }
+    presentation.optJSONObject("palette")?.let { palette ->
+      for (key in listOf("background", "surface", "text", "muted", "accent", "border")) {
+        if (!isHexColor(palette.opt(key))) issue("palette.$key", "Expected a six-digit hex color.")
+      }
+    }
+    if (schemaVersion >= 11 && presentation.optString("designSystem") != "material3-expressive") {
+      issue("designSystem", "WidgetSpec v11 and later require material3-expressive.")
+    }
+    if (schemaVersion >= 11) {
+      val schemes = presentation.optJSONObject("colorSchemes")
+      if (schemes == null || schemes.optJSONObject("light") == null || schemes.optJSONObject("dark") == null) {
+        issue("colorSchemes", "WidgetSpec v11 and later require light and dark color schemes.")
+      } else {
+        for (mode in listOf("light", "dark")) {
+          val scheme = schemes.optJSONObject(mode)!!
+          for (key in scheme.keys()) if (!isHexColor(scheme.opt(key))) {
+            issue("colorSchemes.$mode.$key", "Expected a six-digit hex color.")
+          }
+        }
+      }
+    }
+    if (presentation.has("seedColor") && !isHexColor(presentation.opt("seedColor"))) issue("seedColor", "Expected a six-digit hex color.")
+    if (presentation.has("backgroundImageAssetId") &&
+      !Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$").matches(presentation.optString("backgroundImageAssetId"))
+    ) issue("backgroundImageAssetId", "Expected a UUID.")
+    for (key in listOf("minWidthDp", "minHeightDp")) {
+      if (presentation.has(key)) {
+        val value = presentation.opt(key) as? Number
+        if (value == null || value.toDouble() % 1.0 != 0.0 || value.toInt() !in 40..600) {
+          issue(key, "Expected an integer from 40 to 600.")
+        }
+      }
+    }
+  }
+
+  private fun validateDataSources(
+    dataSources: JSONArray,
+    schemaVersion: Int,
+    errors: MutableList<Issue>,
+  ) {
+    if (dataSources.length() > MAX_DATA_SOURCES) {
+      errors += Issue("DATA_SOURCE_LIMIT_EXCEEDED", "$.spec.dataSources", "At most $MAX_DATA_SOURCES data sources are allowed.")
+    }
+    val ids = mutableSetOf<String>()
+    for (index in 0 until dataSources.length()) {
+      val source = dataSources.optJSONObject(index)
+      val path = "$.spec.dataSources[$index]"
+      if (source == null) {
+        errors += Issue("INVALID_DATA_SOURCE", path, "Expected a data source object.")
+        continue
+      }
+      val id = source.optString("id")
+      if (!Regex("^[a-z][a-z0-9_]{0,23}$").matches(id) || !ids.add(id)) {
+        errors += Issue("INVALID_DATA_SOURCE_ID", "$path.id", "Expected a unique source id.")
+      }
+      when (source.optString("connector")) {
+        "github" -> {
+          if (source.optString("query") !in setOf("assigned_issues", "open_pull_requests", "review_requests", "contribution_streak")) {
+            errors += Issue("INVALID_DATA_SOURCE_QUERY", "$path.query", "Unsupported GitHub query.")
+          }
+          val user = source.opt("user")
+          if (schemaVersion >= 10 && (user !is String || !Regex("^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$").matches(user))) {
+            errors += Issue("INVALID_DATA_SOURCE_USER", "$path.user", "A valid GitHub username is required from schema v10.")
+          } else if (user != null && user !is String) {
+            errors += Issue("INVALID_DATA_SOURCE_USER", "$path.user", "Expected a GitHub username string.")
+          }
+        }
+        "website" -> {
+          if (source.optString("query") != "page") errors += Issue("INVALID_DATA_SOURCE_QUERY", "$path.query", "Website query must be page.")
+          if (!isHttpUrl(source.opt("url"))) errors += Issue("INVALID_DATA_SOURCE_URL", "$path.url", "Expected an HTTP or HTTPS URL.")
+        }
+        "news" -> {
+          if (source.optString("query") != "latest_items") errors += Issue("INVALID_DATA_SOURCE_QUERY", "$path.query", "News query must be latest_items.")
+          if (!isHttpUrl(source.opt("url"))) errors += Issue("INVALID_DATA_SOURCE_URL", "$path.url", "Expected an HTTP or HTTPS URL.")
+        }
+        else -> errors += Issue("INVALID_DATA_SOURCE_CONNECTOR", "$path.connector", "Unsupported connector.")
+      }
+    }
+  }
+
+  private fun isHexColor(value: Any?): Boolean =
+    value is String && Regex("^#[0-9a-fA-F]{6}$").matches(value)
+
+  private fun isHttpUrl(value: Any?): Boolean {
+    if (value !is String || value.length > 2048) return false
+    val uri = Uri.parse(value)
+    return uri.scheme in setOf("http", "https") && !uri.host.isNullOrBlank()
   }
 
   private fun validateNode(
@@ -86,8 +214,11 @@ internal object WidgetSpecValidator {
       return
     }
     if (type !in WidgetContract.COMPONENT_TYPES) {
-      warnings += Issue("UNKNOWN_COMPONENT", "$path.type", "Unsupported component '$type' will be skipped by the renderer.")
+      errors += Issue("UNKNOWN_COMPONENT", "$path.type", "Unsupported component '$type'.")
       return
+    }
+    if (schemaVersion < 12 && type in setOf("shape", "badge")) {
+      errors += Issue("COMPONENT_VERSION_MISMATCH", "$path.type", "The $type component requires WidgetSpec v12.")
     }
 
     // Do not impose today's property requirements on historical schema versions.
@@ -122,51 +253,99 @@ internal object WidgetSpecValidator {
     path: String,
     errors: MutableList<Issue>,
   ) {
-    fun requiredString(key: String) {
+    fun requiredString(key: String, maxLength: Int = 80) {
       val value = node.opt(key)
-      if (value !is String || value.isBlank()) {
-        errors += Issue("INVALID_PROPERTY", "$path.$key", "Expected a non-empty string.")
+      if (value !is String || value.isBlank() || value.length > maxLength) {
+        errors += Issue("INVALID_PROPERTY", "$path.$key", "Expected a non-empty string of at most $maxLength characters.")
       }
     }
 
-    fun requiredNumber(key: String, minimum: Double? = null) {
+    fun requiredNumber(
+      key: String,
+      minimum: Double? = null,
+      maximum: Double? = null,
+      integer: Boolean = true,
+    ) {
       val value = node.opt(key) as? Number
-      if (value == null || (minimum != null && value.toDouble() < minimum)) {
-        errors += Issue("INVALID_PROPERTY", "$path.$key", "Expected a valid numeric value.")
+      val numeric = value?.toDouble()
+      if (numeric == null || !numeric.isFinite() ||
+        (minimum != null && numeric < minimum) ||
+        (maximum != null && numeric > maximum) ||
+        (integer && numeric % 1.0 != 0.0)
+      ) {
+        errors += Issue("INVALID_PROPERTY", "$path.$key", "Expected a valid${if (integer) " integer" else ""} numeric value.")
       }
+    }
+
+    fun optionalEnum(key: String, values: Set<String>) {
+      if (!node.has(key)) return
+      val value = node.opt(key) as? String
+      if (value !in values) errors += Issue("INVALID_PROPERTY", "$path.$key", "Expected one of ${values.joinToString()}.")
     }
 
     when (type) {
       "column", "row", "divider" -> Unit
-      "text" -> requiredString("text")
-      "image" -> requiredString("source")
-      "link" -> { requiredString("label"); requiredString("urlBinding") }
-      "clock" -> if ((node.opt("format") as? String) !in setOf("12_hour", "24_hour")) {
-        errors += Issue("INVALID_PROPERTY", "$path.format", "Expected 12_hour or 24_hour.")
+      "text" -> {
+        requiredString("text", 120)
+        optionalEnum("style", setOf("title", "body", "caption"))
+        optionalEnum("weight", setOf("normal", "medium", "bold"))
+        optionalEnum("colorToken", setOf("text", "muted", "accent"))
+        if (node.has("fontSizeDp")) requiredNumber("fontSizeDp", 10.0, 32.0)
       }
-      "metric" -> { requiredString("label"); requiredString("valueBinding") }
-      "progress" -> { requiredString("valueBinding"); requiredNumber("maxValue", 1.0) }
-      "device_info" -> requiredString("metric")
-      "list" -> { requiredString("source"); requiredNumber("maxItems", 1.0) }
-      "streak_chart" -> requiredString("source")
-      "spacer" -> requiredNumber("sizeDp", 1.0)
+      "image" -> {
+        requiredString("source")
+        optionalEnum("fit", setOf("cover", "contain"))
+        if (node.has("widthDp")) requiredNumber("widthDp", 24.0, 240.0)
+        if (node.has("heightDp")) requiredNumber("heightDp", 24.0, 240.0)
+        if (node.has("radiusDp")) requiredNumber("radiusDp", 0.0, 24.0)
+        if (node.has("alt")) requiredString("alt", 120)
+      }
+      "link" -> { requiredString("label", 40); requiredString("urlBinding") }
+      "clock" -> {
+        optionalEnum("format", setOf("12_hour", "24_hour"))
+        if (!node.has("format")) errors += Issue("INVALID_PROPERTY", "$path.format", "format is required.")
+      }
+      "metric" -> { requiredString("label", 40); requiredString("valueBinding") }
+      "progress" -> {
+        requiredNumber("maxValue", 1.0, 1_000_000.0)
+        requiredString("valueBinding")
+        if (node.has("label") && node.optString("label").length > 40) errors += Issue("INVALID_PROPERTY", "$path.label", "label must be at most 40 characters.")
+        if (node.has("widthDp")) requiredNumber("widthDp", 50.0, 240.0)
+        if (node.has("heightDp")) requiredNumber("heightDp", 3.0, 16.0)
+      }
+      "device_info" -> {
+        optionalEnum("metric", setOf("battery_level", "battery_status", "battery_health", "bluetooth_status", "wifi_status", "network_type", "storage_free", "storage_used_percent", "power_saver", "device_model", "android_version"))
+        if (!node.has("metric")) errors += Issue("INVALID_PROPERTY", "$path.metric", "metric is required.")
+        optionalEnum("display", setOf("text", "metric", "progress"))
+      }
+      "list" -> { requiredString("source", 24); requiredNumber("maxItems", 1.0, 5.0) }
+      "streak_chart" -> requiredString("source", 24)
+      "spacer" -> requiredNumber("sizeDp", 1.0, 64.0)
       "button" -> {
-        requiredString("label")
+        requiredString("label", 40)
         val action = node.optJSONObject("action")
-        if (action == null || action.optString("type") !in WidgetContract.ACTION_TYPES) {
+        val actionType = action?.optString("type")
+        if (action == null || actionType !in WidgetContract.ACTION_TYPES) {
           errors += Issue("INVALID_ACTION", "$path.action", "Expected a supported widget action.")
+        } else when (actionType) {
+          "open_url" -> if (action.opt("urlBinding") !is String || action.optString("urlBinding").isBlank()) {
+            errors += Issue("INVALID_ACTION", "$path.action.urlBinding", "open_url requires a URL data binding.")
+          }
+          "open_app" -> if (action.optString("screen") != "widget_details") {
+            errors += Issue("INVALID_ACTION", "$path.action.screen", "open_app requires screen=widget_details.")
+          }
         }
       }
       "toggle" -> {
-        requiredString("label")
+        requiredString("label", 40)
         requiredString("valueBinding")
         if (node.opt("isOn") !is Boolean) errors += Issue("INVALID_PROPERTY", "$path.isOn", "Expected a boolean.")
       }
       "slider" -> {
         requiredString("label")
         requiredString("valueBinding")
-        requiredNumber("minValue")
-        requiredNumber("maxValue")
+        requiredNumber("minValue", 0.0)
+        requiredNumber("maxValue", maximum = 1_000_000.0)
         val min = (node.opt("minValue") as? Number)?.toDouble()
         val max = (node.opt("maxValue") as? Number)?.toDouble()
         if (min != null && max != null && max <= min) {
@@ -179,11 +358,17 @@ internal object WidgetSpecValidator {
         if (node.opt("isSelected") !is Boolean) errors += Issue("INVALID_PROPERTY", "$path.isSelected", "Expected a boolean.")
       }
       "shape" -> {
-        requiredString("shape")
-        requiredNumber("widthDp", 1.0)
-        requiredNumber("heightDp", 1.0)
+        optionalEnum("shape", setOf("circle", "square", "rounded_rectangle", "pill", "line"))
+        if (!node.has("shape")) errors += Issue("INVALID_PROPERTY", "$path.shape", "shape is required.")
+        requiredNumber("widthDp", 1.0, 240.0)
+        requiredNumber("heightDp", 1.0, 240.0)
+        optionalEnum("colorToken", setOf("background", "surface", "text", "muted", "accent", "border"))
       }
-      "badge" -> { requiredString("label"); requiredString("tone") }
+      "badge" -> {
+        requiredString("label", 40)
+        optionalEnum("tone", setOf("neutral", "info", "success", "warning", "danger"))
+        if (!node.has("tone")) errors += Issue("INVALID_PROPERTY", "$path.tone", "tone is required.")
+      }
     }
   }
 }
