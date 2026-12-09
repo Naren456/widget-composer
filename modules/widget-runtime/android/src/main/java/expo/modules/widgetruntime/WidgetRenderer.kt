@@ -88,7 +88,7 @@ internal class WidgetRenderer(
   private fun node(node: JSONObject, inRow: Boolean, transparentRoot: Boolean = false): RemoteViews =
     when (node.optString("type")) {
       "column", "row" -> container(node, transparentRoot)
-      "text" -> text(template(node.optString("text")), if (node.optString("weight") == "bold") "title" else node.optString("style", "body"), node.optString("weight")).apply {
+      "text" -> text(template(node.optString("text"), data), if (node.optString("weight") == "bold") "title" else node.optString("style", "body"), node.optString("weight")).apply {
         val defaultSize = when (node.optString("style", "body")) { "title" -> 17; "caption" -> 10; else -> 14 }
         setTextViewTextSize(R.id.wr_text, TypedValue.COMPLEX_UNIT_SP, node.optInt("fontSizeDp", defaultSize).coerceIn(10, 32).toFloat())
         setTextColor(R.id.wr_text, when (node.optString("colorToken")) { "accent" -> palette.accent; "muted" -> palette.muted; else -> palette.text })
@@ -144,7 +144,7 @@ internal class WidgetRenderer(
   }
 
   private fun metric(node: JSONObject) = RemoteViews(pkg, R.layout.wr_metric).apply {
-    setTextViewText(R.id.wr_metric_value, resolve(node.optString("valueBinding")) ?: MISSING)
+    setTextViewText(R.id.wr_metric_value, resolve(data, node.optString("valueBinding")) ?: MISSING)
     setTextColor(R.id.wr_metric_value, palette.accent)
     setTextViewText(R.id.wr_metric_label, node.optString("label"))
     setTextColor(R.id.wr_metric_label, palette.muted)
@@ -318,7 +318,7 @@ internal class WidgetRenderer(
 
   private fun link(node: JSONObject): RemoteViews {
     val views = text(node.optString("label"), "body")
-    val url = safeUrl(resolve(node.optString("urlBinding")))
+    val url = safeUrl(resolve(data, node.optString("urlBinding")))
     views.setTextColor(R.id.wr_text, palette.accent)
     if (url != null) {
       views.setContentDescription(R.id.wr_text, "Open ${node.optString("label")}")
@@ -399,7 +399,7 @@ internal class WidgetRenderer(
   }
 
   private fun button(node: JSONObject) = RemoteViews(pkg, R.layout.wr_button).apply {
-    setTextViewText(R.id.wr_button, template(node.optString("label")))
+    setTextViewText(R.id.wr_button, template(node.optString("label"), data))
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
       setTextColor(R.id.wr_button, materialOnColor(palette.accent))
       setColorStateList(R.id.wr_button, "setBackgroundTintList", ColorStateList.valueOf(palette.accent))
@@ -408,7 +408,7 @@ internal class WidgetRenderer(
     }
     val action = node.optJSONObject("action")
     val intent = when (action?.optString("type")) {
-      "open_url" -> safeUrl(resolve(action.optString("urlBinding")))?.let { openUrl(it) }
+      "open_url" -> safeUrl(resolve(data, action.optString("urlBinding")))?.let { openUrl(it) }
       "open_app" -> openApp()
       "refresh" -> refreshWidget()
       "lock_screen" -> lockScreenAction()
@@ -426,22 +426,6 @@ internal class WidgetRenderer(
       else -> R.layout.wr_spacer_32
     }
     return RemoteViews(pkg, layout)
-  }
-
-  /** Fills `{{binding}}` placeholders; anything unresolved shows as a dash. */
-  private fun template(text: String): String = PLACEHOLDER.replace(text) { resolve(it.groupValues[1].trim()) ?: MISSING }
-
-  /** `<source>.count` or `<source>.items[i].<field>` against the stored data. */
-  private fun resolve(binding: String?): String? {
-    val m = binding?.let { BINDING.matchEntire(it) } ?: return null
-    val source = data?.optJSONObject(m.groupValues[1]) ?: return null
-    if (m.groupValues[2].isEmpty()) return if (source.has("count")) source.optInt("count").toString() else null
-    val item = source.optJSONArray("items")?.optJSONObject(m.groupValues[2].toInt()) ?: return null
-    return item.opt(m.groupValues[3])?.toString()
-  }
-
-  private fun safeUrl(url: String?): String? = url?.takeIf {
-    it.startsWith("https://") && Uri.parse(it).host?.isNotBlank() == true
   }
 
   private fun openUrl(url: String): PendingIntent {
@@ -497,7 +481,6 @@ internal class WidgetRenderer(
   private companion object {
     const val MISSING = "–"
     const val SCHEME = "web2widgets"
-    val PLACEHOLDER = Regex("""\{\{\s*([^{}]*?)\s*\}\}""")
     val BINDING = Regex("""^([a-z][a-z0-9_]{0,23})\.(?:count|items\[(\d{1,2})\]\.(title|url|repo|number|author|updatedAt|imageUrl|summary|publishedAt|sourceName))$""")
     val ASSET_BINDING = Regex("""^asset_[0-9a-f-]{36}$""", RegexOption.IGNORE_CASE)
   }
