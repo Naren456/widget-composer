@@ -117,7 +117,7 @@ internal class ComposerGlanceWidget : GlanceAppWidget() {
         } else {
           val root = spec.optJSONObject("root")
           val widgetName = spec.optString("name", "Widget")
-          val showHeaderTitle = !veryCompact && !hasLeadingTitle(root, widgetName)
+          val showHeaderTitle = !veryCompact && !hasLeadingTitle(root, widgetName, renderData)
           Column(modifier = GlanceModifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
               if (showHeaderTitle) {
@@ -181,106 +181,7 @@ internal class ComposerGlanceWidget : GlanceAppWidget() {
     }
     android.appwidget.AppWidgetManager.getInstance(context).updateAppWidget(appWidgetId, fallback)
   }
-
-  private fun decodeImages(root: JSONObject?, data: JSONObject?, backgroundAssetId: String? = null): Map<String, Bitmap> {
-    val bindings = linkedSetOf<String>()
-    collectImageBindings(root, bindings)
-    backgroundAssetId?.let { bindings.add("asset_$it") }
-    return bindings.mapNotNull { binding ->
-      val asset = ASSET_BINDING.matches(binding)
-      val encoded = if (asset) {
-        data?.optJSONObject(binding)?.optJSONArray("items")?.optJSONObject(0)?.optString("imageData")
-      } else {
-        val match = IMAGE_BINDING.matchEntire(binding) ?: return@mapNotNull null
-        val index = match.groupValues[2].toIntOrNull() ?: return@mapNotNull null
-        data?.optJSONObject(match.groupValues[1])?.optJSONArray("items")?.optJSONObject(index)?.optString("imageData")
-      }?.takeIf(String::isNotBlank) ?: return@mapNotNull null
-      decodeImage(encoded)?.let { bitmap -> binding to bitmap }
-    }.toMap()
-  }
-
-  private fun collectImageBindings(node: JSONObject?, found: MutableSet<String>) {
-    if (node == null) return
-    when (node.optString("type")) {
-      "image" -> node.optString("source").takeIf { IMAGE_BINDING.matches(it) || ASSET_BINDING.matches(it) }?.let(found::add)
-      "column", "row" -> node.optJSONArray("children")?.let { children ->
-        for (index in 0 until children.length()) collectImageBindings(children.optJSONObject(index), found)
-      }
-    }
-  }
-
-  private fun decodeImage(encoded: String): Bitmap? {
-    if (encoded.length > 700_000) return null
-    return runCatching {
-      val bytes = Base64.decode(encoded, Base64.DEFAULT)
-      val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-      BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-      if (bounds.outWidth <= 0 || bounds.outHeight <= 0 || bounds.outWidth > 10_000 || bounds.outHeight > 10_000) {
-        null
-      } else {
-        var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1024) sample *= 2
-        val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
-        if (decoded == null || maxOf(decoded.width, decoded.height) <= MAX_WIDGET_IMAGE_SIDE_PX) {
-          decoded
-        } else {
-          val scale = MAX_WIDGET_IMAGE_SIDE_PX.toFloat() / maxOf(decoded.width, decoded.height)
-          val scaled = Bitmap.createScaledBitmap(
-            decoded,
-            (decoded.width * scale).toInt().coerceAtLeast(1),
-            (decoded.height * scale).toInt().coerceAtLeast(1),
-            true,
-          )
-          if (scaled !== decoded) decoded.recycle()
-          scaled
-        }
-      }
-    }.getOrNull()
-  }
-
-  private companion object {
-    const val MAX_WIDGET_IMAGE_SIDE_PX = 512
-    val IMAGE_BINDING = Regex("""^([a-z][a-z0-9_]{0,23})\.items\[(\d{1,2})\]\.imageUrl$""")
-    val ASSET_BINDING = Regex("""^asset_[0-9a-f-]{36}$""", RegexOption.IGNORE_CASE)
-  }
 }
-
-private data class WidgetPalette(
-  val background: Color,
-  val surface: Color,
-  val text: Color,
-  val muted: Color,
-  val accent: Color,
-  val divider: Color,
-  val fontFamily: FontFamily,
-  val fontKey: String,
-) {
-  companion object {
-    fun from(context: Context, theme: String, fontKey: String, custom: JSONObject?): WidgetPalette {
-      val isNight = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-      val dark = theme == "dark" || (theme == "system" && isNight)
-      val font = when (fontKey) {
-        "serif" -> FontFamily.Serif
-        "monospace" -> FontFamily.Monospace
-        else -> FontFamily.SansSerif
-      }
-      fun parse(value: String) = Color(android.graphics.Color.parseColor(value))
-      val fallback = if (dark) {
-        listOf("#141218", "#211F26", "#E6E1E5", "#CAC4D0", "#D0BCFF", "#938F99")
-      } else {
-        listOf("#FEF7FF", "#F7F2FA", "#1D1B20", "#49454F", "#6750A4", "#79747E")
-      }
-      val values = listOf("background", "surface", "text", "muted", "accent", "border").mapIndexed { index, key ->
-        custom?.optString(key)?.takeIf { it.matches(Regex("^#[0-9a-fA-F]{6}$")) } ?: fallback[index]
-      }.map(::parse)
-      return WidgetPalette(values[0], values[1], values[2], values[3], values[4], values[5], font, fontKey)
-    }
-  }
-}
-
-internal val REFRESH_WIDGET_ID_KEY = ActionParameters.Key<String>("widgetId")
-private val NEWS_SOURCE_ID_KEY = ActionParameters.Key<String>("newsSourceId")
-private val NEWS_DIRECTION_KEY = ActionParameters.Key<String>("direction")
 
 @Composable
 private fun NewsPageButton(label: String, direction: String, sourceId: String, palette: WidgetPalette) {
@@ -293,4 +194,36 @@ private fun NewsPageButton(label: String, direction: String, sourceId: String, p
   ) {
     Text(label, style = textStyle(palette.text, 18, FontWeight.Medium, palette.fontFamily))
   }
+}
+
+
+/**
+ * Returns true when the first visible text in the widget's leading container
+ * already repeats the widget name. This prevents a second title row.
+ */
+private fun hasLeadingTitle(root: JSONObject?, widgetName: String, data: JSONObject?): Boolean {
+  if (root == null || widgetName.isBlank()) return false
+  val leadingText = findLeadingText(root) ?: return false
+  return template(leadingText.optString("text"), data)
+    .trim()
+    .equals(widgetName.trim(), ignoreCase = true)
+}
+
+private fun findLeadingText(node: JSONObject): JSONObject? {
+  when (node.optString("type")) {
+    "text" -> return node
+    "row", "column" -> {
+      val children = node.optJSONArray("children") ?: return null
+      for (index in 0 until children.length()) {
+        val child = children.optJSONObject(index) ?: continue
+        when (child.optString("type")) {
+          "spacer", "divider" -> Unit
+          "text" -> return child
+          "row", "column" -> findLeadingText(child)?.let { return it }
+          else -> return null
+        }
+      }
+    }
+  }
+  return null
 }
