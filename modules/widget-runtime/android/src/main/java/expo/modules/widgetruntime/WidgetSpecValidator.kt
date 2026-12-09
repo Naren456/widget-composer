@@ -239,7 +239,7 @@ internal object WidgetSpecValidator {
 
     // Reject ambiguous numeric host spellings instead of allowing URL parsers to
     // reinterpret forms such as 127.1, 0x7f.1, or integer-encoded IPv4 addresses.
-    val numericHost = Regex("""(?i)^(?:0x[0-9a-f]+|[0-9]+)(?:\\.(?:0x[0-9a-f]+|[0-9]+)){0,3}$""")
+    val numericHost = Regex("""(?i)^(?:0x[0-9a-f]+|[0-9]+)(?:\.(?:0x[0-9a-f]+|[0-9]+)){0,3}$""")
     if (numericHost.matches(host)) return true
 
     if (host.contains(':')) {
