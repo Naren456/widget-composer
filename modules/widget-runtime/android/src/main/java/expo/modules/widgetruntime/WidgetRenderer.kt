@@ -115,13 +115,13 @@ internal class WidgetRenderer(
   }
 
   private fun container(model: WidgetRenderNode, transparentRoot: Boolean): RemoteViews {
-    val node = model.spec
-    val isRow = node.optString("type") == "row"
+    val specNode = model.spec
+    val isRow = specNode.optString("type") == "row"
     val views = RemoteViews(pkg, if (isRow) R.layout.wr_row else R.layout.wr_column)
-    val gap = node.optInt("gap", 0)
-    if (node.optBoolean("surface", false) && !transparentRoot) {
+    val gap = specNode.optInt("gap", 0)
+    if (specNode.optBoolean("surface", false) && !transparentRoot) {
       views.setInt(R.id.wr_container, "setBackgroundColor", palette.surface)
-      val padding = (node.optInt("paddingDp", 8).coerceIn(0, 24) * context.resources.displayMetrics.density).toInt()
+      val padding = (specNode.optInt("paddingDp", 8).coerceIn(0, 24) * context.resources.displayMetrics.density).toInt()
       views.setViewPadding(R.id.wr_container, padding, padding, padding, padding)
     }
     for (i in model.children.indices) {
