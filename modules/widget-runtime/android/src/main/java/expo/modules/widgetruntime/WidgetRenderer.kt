@@ -126,7 +126,7 @@ internal class WidgetRenderer(
     }
     for (i in model.children.indices) {
       if (i > 0 && gap > 0) views.addView(R.id.wr_container, spacer(gap, isRow))
-      views.addView(R.id.wr_container, node(model.children[i], isRow))
+      views.addView(R.id.wr_container, node(model.children[i], isRow, transparentRoot))
     }
     return views
   }
